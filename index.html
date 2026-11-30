@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BLPHK Packing List Formatter &amp; Exporter (V18)</title>
+  <title>BLPHK Packing List Formatter &amp; Visual Editor (V20)</title>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -36,6 +36,12 @@
     /* Interactive Pan & Zoom Cursor States */
     #previewViewport.can-pan { cursor: grab; }
     #previewViewport.is-panning { cursor: grabbing !important; user-select: none; }
+    #previewViewport.tool-box-select { cursor: crosshair !important; }
+    #previewViewport.tool-eraser td[data-cell-r] { cursor: pointer !important; }
+    #previewViewport.tool-eraser td[data-cell-r]:hover {
+      outline: 2px solid #ef4444 !important;
+      background-color: rgba(239, 68, 68, 0.16) !important;
+    }
 
     /* A4 Sheet Container */
     .a4-page-sheet {
@@ -46,6 +52,7 @@
       padding: 4mm 5mm;
       box-sizing: border-box;
       position: relative;
+      overflow: hidden;
     }
 
     .pl-grid-table {
@@ -61,47 +68,171 @@
       white-space: pre-wrap;
       line-height: 1.18;
       box-sizing: border-box;
+      position: relative;
     }
     .pl-grid-table tr:hover td {
-      background-color: rgba(59, 130, 246, 0.05);
+      background-color: rgba(59, 130, 246, 0.04);
+    }
+
+    /* Original Mode Cell States */
+    .orig-editable-cell {
+      cursor: grab;
+      transition: outline 0.06s ease, background-color 0.06s ease;
+    }
+    .orig-editable-cell:hover {
+      outline: 1px dashed #3b82f6;
+      background-color: rgba(59, 130, 246, 0.07) !important;
+    }
+    .orig-cell-drag-over {
+      outline: 2px solid #10b981 !important;
+      background-color: rgba(16, 185, 129, 0.18) !important;
+    }
+    .cell-marquee-selected {
+      background-color: rgba(37, 99, 235, 0.22) !important;
+      outline: 1.5px solid #2563eb !important;
+      z-index: 5;
+    }
+
+    /* Marquee Selection Rectangle */
+    #marqueeSelectionRect {
+      position: fixed;
+      border: 1.5px dashed #2563eb;
+      background-color: rgba(59, 130, 246, 0.18);
+      pointer-events: none;
+      z-index: 60;
+      display: none;
+    }
+
+    /* Inline Direct Cell Editor Input */
+    .inline-cell-textarea {
+      width: 100%;
+      min-width: 70px;
+      min-height: 22px;
+      padding: 2px 4px;
+      margin: 0;
+      border: 2px solid #2563eb;
+      border-radius: 3px;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: inherit;
+      font-size: inherit;
+      font-weight: inherit;
+      line-height: 1.2;
+      resize: both;
+      outline: none;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+      z-index: 40;
+      position: relative;
+    }
+
+    /* Floating Custom Text Boxes on A4 Sheet */
+    .floating-textbox {
+      position: absolute;
+      z-index: 25;
+      cursor: move;
+      min-width: 60px;
+      min-height: 22px;
+      padding: 3px 6px;
+      box-sizing: border-box;
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.25;
+      user-select: none;
+    }
+    .floating-textbox.is-selected,
+    .floating-textbox.tb-marquee-selected {
+      outline: 1.5px dashed #2563eb;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+    }
+    .floating-textbox-controls {
+      position: absolute;
+      top: -24px;
+      right: 0;
+      display: none;
+      align-items: center;
+      gap: 3px;
+      background: #0f172a;
+      color: #ffffff;
+      border-radius: 6px;
+      padding: 2px 5px;
+      font-size: 10px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+      z-index: 30;
+    }
+    .floating-textbox:hover .floating-textbox-controls,
+    .floating-textbox.is-selected .floating-textbox-controls {
+      display: flex;
+    }
+    .textbox-resize-handle {
+      position: absolute;
+      right: -4px;
+      bottom: -4px;
+      width: 9px;
+      height: 9px;
+      background: #2563eb;
+      border: 1px solid #ffffff;
+      border-radius: 2px;
+      cursor: nwse-resize;
+      display: none;
+    }
+    .floating-textbox:hover .textbox-resize-handle,
+    .floating-textbox.is-selected .textbox-resize-handle {
+      display: block;
+    }
+
+    /* Hide editor-only highlights during PDF capture */
+    .pdf-capturing .orig-editable-cell:hover,
+    .pdf-capturing .cell-marquee-selected {
+      outline: none !important;
+      background-color: transparent !important;
+    }
+    .pdf-capturing .floating-textbox.is-selected,
+    .pdf-capturing .floating-textbox.tb-marquee-selected {
+      outline: none !important;
+      box-shadow: none !important;
+    }
+    .pdf-capturing .floating-textbox-controls,
+    .pdf-capturing .textbox-resize-handle,
+    .pdf-capturing .no-pdf-export {
+      display: none !important;
     }
   </style>
 </head>
 <body class="text-slate-800 h-screen flex flex-col overflow-hidden select-none">
 
   <!-- Unified Dark Slate Header -->
-  <header class="bg-slate-950 text-white shadow-lg px-5 py-2.5 flex flex-wrap justify-between items-center gap-3 z-30 border-b border-slate-800 shrink-0">
-    <div class="flex items-center space-x-3">
+  <header class="bg-slate-950 text-white shadow-lg px-4 py-2 flex flex-wrap justify-between items-center gap-2 z-30 border-b border-slate-800 shrink-0">
+    <div class="flex items-center space-x-2.5">
       <div class="bg-gradient-to-br from-blue-500 to-indigo-600 p-2 rounded-xl shadow-md shadow-blue-950/50 border border-blue-400/20">
-        <i class="fa-solid fa-file-excel text-lg text-white"></i>
+        <i class="fa-solid fa-file-excel text-base text-white"></i>
       </div>
       <div>
-        <h1 class="text-base font-extrabold tracking-tight flex items-center gap-2">
-          BLPHK Packing List Formatter
-          <span class="bg-blue-500/20 text-blue-300 text-[11px] font-bold px-2 py-0.5 rounded-full border border-blue-400/30 mono-font">V18-EXACT-FORMAT</span>
+        <h1 class="text-sm sm:text-base font-extrabold tracking-tight flex items-center gap-2">
+          BLPHK Packing List Studio
+          <span class="bg-blue-500/20 text-blue-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-400/30 mono-font">V20-MARQUEE-EDIT</span>
         </h1>
-        <div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] text-slate-400 font-medium">
-          <span class="bg-slate-900 border border-slate-800 px-1.5 py-0.2 rounded text-slate-300">Exact Font, Size &amp; Alignment</span>
+        <div class="hidden sm:flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-400 font-medium">
+          <span>Auto-Format &amp; Marquee Box-Select PDF Editor</span>
           <span>•</span>
-          <span class="bg-slate-900 border border-slate-800 px-1.5 py-0.2 rounded text-slate-300">G.W. &amp; N.W. Headers Blank</span>
+          <span id="headerActiveModeHint" class="text-emerald-400 font-bold">Output Target: Auto-Formatted</span>
         </div>
       </div>
     </div>
 
     <!-- Center File Switcher -->
-    <div class="flex flex-wrap items-center gap-2 bg-slate-900 p-1.5 rounded-xl border border-slate-800 shadow-inner">
+    <div class="flex flex-wrap items-center gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800 shadow-inner">
       <div class="flex items-center gap-1.5 px-2">
         <i class="fa-solid fa-layer-group text-blue-400 text-xs"></i>
-        <select id="batchFileSelect" disabled class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 min-w-[210px]">
+        <select id="batchFileSelect" disabled class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 min-w-[200px]">
           <option value="">No Excel files loaded</option>
         </select>
       </div>
 
       <div class="h-4 w-[1px] bg-slate-700 hidden sm:block"></div>
 
-      <button id="reapplyAutoBtn" disabled class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none border border-slate-700 rounded-lg text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition cursor-pointer" title="Reset manual tweaks and re-run automation rules">
-        <i class="fa-solid fa-wand-magic-sparkles text-amber-400 text-[11px]"></i>
-        <span>Reset to Auto</span>
+      <button id="reapplyAutoBtn" disabled class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none border border-slate-700 rounded-lg text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition cursor-pointer" title="Reset active mode back to clean initial state">
+        <i class="fa-solid fa-rotate-left text-amber-400 text-[11px]"></i>
+        <span id="resetBtnLabel">Reset Auto</span>
       </button>
     </div>
 
@@ -112,14 +243,14 @@
         <span>Select Excel(s)</span>
       </button>
 
-      <button id="downloadOriginalBtn" disabled class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none border border-slate-700 text-slate-200 text-xs font-bold rounded-lg shadow-sm flex items-center space-x-1.5 transition cursor-pointer" title="Download backup copy of original file">
+      <button id="downloadOriginalBtn" disabled class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none border border-slate-700 text-slate-200 text-xs font-bold rounded-lg shadow-sm flex items-center space-x-1.5 transition cursor-pointer" title="Download untouched backup copy of original file">
         <i class="fa-solid fa-clock-rotate-left text-slate-300"></i>
-        <span>Original Backup</span>
+        <span class="hidden md:inline">Raw Backup</span>
       </button>
 
-      <button id="exportBothBtn" disabled class="px-4 py-1.5 bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-500 hover:to-blue-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-extrabold rounded-lg shadow-md shadow-blue-950/40 flex items-center space-x-2 transition cursor-pointer" title="Download both edited Excel (.xlsx) and PDF (.pdf) in one click">
+      <button id="exportBothBtn" disabled class="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-500 hover:to-blue-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-extrabold rounded-lg shadow-md shadow-blue-950/40 flex items-center space-x-2 transition cursor-pointer" title="Export active tab (Auto-Formatted or Original) to Excel + PDF">
         <i class="fa-solid fa-download"></i>
-        <span>Export Excel + PDF</span>
+        <span id="exportBothLabel">Export Auto (Excel + PDF)</span>
       </button>
 
       <button id="exportBatchBtn" disabled class="hidden px-3 py-1.5 bg-teal-700 hover:bg-teal-600 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-bold rounded-lg shadow-md shadow-teal-950/40 flex items-center space-x-1.5 transition cursor-pointer">
@@ -132,234 +263,312 @@
   <!-- Main Workspace -->
   <main id="mainWorkspace" class="flex-1 flex flex-col overflow-hidden">
 
-    <!-- Top KPI & Status Telemetry Strip -->
-    <div id="kpiStrip" class="bg-white border-b border-slate-200 px-5 py-2 grid grid-cols-2 md:grid-cols-6 gap-2.5 shrink-0">
-      <div class="bg-slate-50 rounded-lg px-3 py-1.5 border border-slate-200/80 flex flex-col justify-center col-span-2 md:col-span-2">
-        <div class="flex items-center justify-between">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Processor Status</span>
-          <span id="sampleBadge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-full mono-font"></span>
+    <!-- Compact Top KPI & Upload Strip -->
+    <div id="kpiStrip" class="bg-white border-b border-slate-200 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-2.5 min-w-0 flex-1">
+        <button id="dropZoneBar" class="px-3 py-1 bg-blue-50 hover:bg-blue-100 border border-dashed border-blue-400 rounded-lg text-xs font-bold text-blue-700 flex items-center gap-2 cursor-pointer transition shrink-0">
+          <i class="fa-solid fa-cloud-arrow-up"></i>
+          <span>Drop or Browse Excel</span>
+        </button>
+        <input type="file" id="fileInput" accept=".xls,.xlsx,.xlsm,.xlsb" multiple class="hidden" />
+
+        <div class="min-w-0 flex items-center gap-2">
+          <span id="sampleBadge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-full mono-font shrink-0"></span>
+          <span id="statusText" class="text-xs font-semibold text-slate-700 truncate">Ready — Drop Packing List Excel file(s) (.xls / .xlsx) to begin</span>
         </div>
-        <div class="flex items-center justify-between gap-2 mt-0.5">
-          <span id="statusText" class="text-xs font-bold text-slate-700 truncate">Ready — Drop Packing List Excel file(s) (.xls / .xlsx) below</span>
+      </div>
+
+      <div class="hidden xl:flex items-center gap-2 text-[11px] shrink-0">
+        <div class="bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-md font-semibold text-slate-600">
+          Cleared Rows: <b id="kpiClearCount" class="text-blue-700 mono-font">0</b>
         </div>
-      </div>
-
-      <div class="bg-blue-50/70 rounded-lg p-1.5 border border-blue-200/80 flex flex-col justify-center text-center">
-        <div class="text-[10px] font-bold uppercase tracking-wider text-blue-600">Cleared Item Rows</div>
-        <div id="kpiClearCount" class="text-sm font-extrabold text-blue-700 mono-font">0</div>
-      </div>
-
-      <div class="bg-indigo-50/70 rounded-lg p-1.5 border border-indigo-200/80 flex flex-col justify-center text-center">
-        <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Cleared GW/NW Cells</div>
-        <div id="kpiClearedHeaderCells" class="text-sm font-extrabold text-indigo-700 mono-font">0</div>
-      </div>
-
-      <div class="bg-violet-50/70 rounded-lg p-1.5 border border-violet-200/80 flex flex-col justify-center text-center">
-        <div class="text-[10px] font-bold uppercase tracking-wider text-violet-700">Strict Page Breaks</div>
-        <div id="kpiBreakCount" class="text-sm font-extrabold text-violet-700 mono-font">0</div>
-      </div>
-
-      <div class="bg-emerald-50/70 rounded-lg p-1.5 border border-emerald-200/80 flex flex-col justify-center text-center">
-        <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Extracted Total GW</div>
-        <div id="kpiTotalGw" class="text-sm font-extrabold text-emerald-700 mono-font truncate">-</div>
+        <div class="bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-md font-semibold text-slate-600">
+          GW/NW Headers: <b id="kpiClearedHeaderCells" class="text-indigo-700 mono-font">0</b>
+        </div>
+        <div class="bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-md font-semibold text-slate-600">
+          Breaks: <b id="kpiBreakCount" class="text-violet-700 mono-font">0</b>
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md font-semibold text-emerald-700">
+          Total GW: <b id="kpiTotalGw" class="mono-font">-</b>
+        </div>
+        <span id="activeFileLabel" class="text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 px-2.5 py-0.5 rounded-md mono-font">
+          No file
+        </span>
       </div>
     </div>
 
-    <!-- Workspace Body -->
-    <div class="flex-1 flex flex-col overflow-hidden p-3 gap-2.5">
+    <!-- Main Split Area: Collapsible Left Sidebar + Dominant Right PDF Editor -->
+    <div class="flex-1 flex overflow-hidden p-2.5 gap-2.5">
 
-      <!-- Compact Drag & Drop Banner -->
-      <div id="dropZoneBar" class="bg-white hover:bg-blue-50/60 border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl px-4 py-2 flex items-center justify-between cursor-pointer transition-all shrink-0 shadow-2xs group">
-        <div class="flex items-center gap-3">
-          <div class="w-8 h-8 rounded-lg bg-blue-50 group-hover:bg-blue-600 text-blue-600 group-hover:text-white flex items-center justify-center transition-colors">
-            <i class="fa-solid fa-cloud-arrow-up text-sm"></i>
-          </div>
-          <div>
-            <div class="text-xs font-bold text-slate-800 group-hover:text-blue-700 transition-colors">
-              Click to browse or drag &amp; drop Excel file(s) here (Multi-select supported)
-            </div>
-            <div class="text-[11px] text-slate-400">
-              Restores original font sizes, column widths &amp; alignments • Clears G.W./N.W. headers • Appends Total GW + (Including Sample) in Remarks
-            </div>
-          </div>
+      <!-- Left Panel: Collapsible Fine-Tuning Studio -->
+      <aside id="controlSidebar" class="w-[370px] max-w-[40vw] bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden transition-all duration-200 shrink-0">
+        <div class="bg-slate-50 border-b border-slate-200 px-3.5 py-2 flex items-center justify-between shrink-0">
+          <span class="text-xs font-bold text-slate-700 flex items-center gap-2 truncate">
+            <i class="fa-solid fa-sliders text-blue-600"></i>
+            <span class="truncate">Formatting Fine-Tuning Studio</span>
+          </span>
+          <button type="button" id="btnCollapseSidebar" class="px-2 py-1 bg-slate-200/80 hover:bg-slate-300 text-slate-700 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition shrink-0" title="Collapse left panel to maximize PDF workspace">
+            <i class="fa-solid fa-angles-left text-[10px]"></i>
+            <span>Collapse</span>
+          </button>
         </div>
-        <span id="activeFileLabel" class="hidden sm:inline-block text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 px-2.5 py-1 rounded-lg mono-font">
-          No file loaded
-        </span>
-        <input type="file" id="fileInput" accept=".xls,.xlsx,.xlsm,.xlsb" multiple class="hidden" />
-      </div>
 
-      <!-- Dual-Pane Split View -->
-      <div id="splitGrid" class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
+        <div id="emptyControlsPlaceholder" class="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400">
+          <i class="fa-solid fa-table-list text-3xl text-slate-300 mb-2"></i>
+          <p class="text-xs font-bold text-slate-600">Awaiting Packing List Workbook</p>
+          <p class="text-[11px] mt-1 max-w-xs">Upload an Excel file to auto-format or switch to the Original tab for marquee box-select &amp; visual editing.</p>
+        </div>
 
-        <!-- Left Panel (5 cols): Fine-Tuning Studio -->
-        <div id="controlSidebar" class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
-          <div class="bg-slate-50 border-b border-slate-200 px-4 py-2 flex items-center justify-between shrink-0">
-            <span class="text-xs font-bold text-slate-700 flex items-center gap-2">
-              <i class="fa-solid fa-sliders text-blue-600"></i>
-              Formatting Fine-Tuning Studio
-            </span>
-            <span class="text-[10px] font-semibold text-slate-400 mono-font">Live Sync to Preview &amp; Export</span>
-          </div>
+        <div id="controlsContent" class="hidden flex-1 overflow-y-auto p-3 space-y-3 select-text">
 
-          <div id="emptyControlsPlaceholder" class="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400">
-            <i class="fa-solid fa-table-list text-3xl text-slate-300 mb-2"></i>
-            <p class="text-xs font-bold text-slate-600">Awaiting Packing List Workbook</p>
-            <p class="text-[11px] mt-1 max-w-xs">Upload an Excel file like <span class="mono-font text-slate-500">Lot PL.xls</span> to auto-format and fine-tune before exporting Excel + PDF.</p>
-          </div>
-
-          <div id="controlsContent" class="hidden flex-1 overflow-y-auto p-3.5 space-y-3.5 select-text">
-
-            <!-- Section 1: Sample Detection & Total GW in Remarks (Column J) -->
-            <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                  <i class="fa-solid fa-comment-dots text-emerald-600"></i>
-                  1. Remarks Total GW &amp; Sample Suffix
-                </span>
-                <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
-                  <input type="checkbox" id="chkSampleDetected" class="accent-emerald-600 rounded cursor-pointer">
-                  <span>Include "(Including Sample)"</span>
-                </label>
-              </div>
-
-              <div class="grid grid-cols-3 gap-2">
-                <div>
-                  <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Total GW (AZ)</label>
-                  <input type="text" id="inputTotalGw" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold mono-font text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Spaces Before</label>
-                  <input type="number" id="inputSpaceCount" min="0" max="120" value="40" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold mono-font text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Remarks Row</label>
-                  <div id="lblRemarksRow" class="w-full px-2.5 py-1.5 bg-emerald-100/80 border border-emerald-200 rounded-lg text-xs font-bold mono-font text-emerald-800 text-center">Row -</div>
-                </div>
-              </div>
-
-              <div>
-                <div class="flex items-center justify-between mb-1">
-                  <label class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Column J (Remarks) Content</label>
-                  <button type="button" id="btnRebuildRemarks" class="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer">Rebuild from Total GW</button>
-                </div>
-                <textarea id="textareaRemarksJ" rows="3" class="w-full p-2 bg-white border border-slate-300 rounded-lg text-[11px] mono-font text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 whitespace-pre"></textarea>
-              </div>
-
-              <div class="flex items-center justify-between text-[10px] text-slate-500 pt-0.5 border-t border-slate-200/80">
-                <span>Page Header G.W./N.W.: <b class="text-emerald-700">Cleared (Blank)</b></span>
-                <span>Cleared Item Rows: <b id="lblClearedRows" class="text-slate-700 mono-font">0</b></span>
-              </div>
-            </div>
-
-            <!-- Section 2: Strict Page Break Manager -->
-            <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                  <i class="fa-solid fa-scissors text-violet-600"></i>
-                  2. Strict Page Breaks (Before Row)
-                </span>
-                <span id="lblTotalPages" class="text-[10px] font-bold px-2 py-0.5 rounded bg-violet-100 text-violet-800 mono-font">1 Page</span>
-              </div>
-
-              <div class="flex items-center gap-1.5">
-                <input type="number" id="inputNewBreakRow" min="2" placeholder="Row # (e.g. 56)" class="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs mono-font font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500" />
-                <button type="button" id="btnAddBreak" class="px-3 py-1.5 bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold rounded-lg transition cursor-pointer">
-                  <i class="fa-solid fa-plus mr-1"></i>Add Break
-                </button>
-              </div>
-
-              <div id="pageBreaksList" class="max-h-40 overflow-y-auto space-y-1 pr-1">
-                <!-- Dynamic page break chips -->
-              </div>
-            </div>
-
-            <!-- Section 3: V27 Anti-Cutoff Row Padding & Display -->
-            <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+          <!-- Section 1: Sample Detection & Total GW in Remarks (Column J) -->
+          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-1">
               <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                <i class="fa-solid fa-up-down text-amber-600"></i>
-                3. V27 Anti-Cutoff Row Padding &amp; Display
+                <i class="fa-solid fa-comment-dots text-emerald-600"></i>
+                1. Remarks &amp; Total GW
               </span>
+              <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="chkSampleDetected" class="accent-emerald-600 rounded cursor-pointer">
+                <span>"(Including Sample)"</span>
+              </label>
+            </div>
 
-              <div class="grid grid-cols-3 gap-2">
-                <div>
-                  <label class="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Main Item +pt</label>
-                  <input type="number" id="inputPadMain" value="5" min="0" max="25" class="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs mono-font font-bold" />
-                </div>
-                <div>
-                  <label class="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Remarks +pt</label>
-                  <input type="number" id="inputPadRemarks" value="8" min="0" max="25" class="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs mono-font font-bold" />
-                </div>
-                <div>
-                  <label class="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Font Scale %</label>
-                  <input type="number" id="inputFontScale" value="82" min="60" max="115" class="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs mono-font font-bold" />
-                </div>
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Total GW</label>
+                <input type="text" id="inputTotalGw" class="w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold mono-font text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
               </div>
-
-              <div class="flex items-center justify-between pt-1">
-                <label class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
-                  <input type="checkbox" id="chkShowRowNumbers" class="accent-blue-600 rounded cursor-pointer">
-                  <span>Show Row # Gutter in Preview</span>
-                </label>
-                <button type="button" id="btnApplyLayout" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-white text-[10px] font-bold rounded-lg cursor-pointer">
-                  Apply Layout
-                </button>
+              <div>
+                <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Spaces</label>
+                <input type="number" id="inputSpaceCount" min="0" max="120" value="40" class="w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold mono-font text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Row</label>
+                <div id="lblRemarksRow" class="w-full px-2 py-1.5 bg-emerald-100/80 border border-emerald-200 rounded-lg text-xs font-bold mono-font text-emerald-800 text-center">Row -</div>
               </div>
             </div>
 
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Column J Content</label>
+                <button type="button" id="btnRebuildRemarks" class="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer">Rebuild from GW</button>
+              </div>
+              <textarea id="textareaRemarksJ" rows="3" class="w-full p-2 bg-white border border-slate-300 rounded-lg text-[11px] mono-font text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 whitespace-pre"></textarea>
+            </div>
+
+            <div class="flex items-center justify-between text-[10px] text-slate-500 pt-0.5 border-t border-slate-200/80">
+              <span>G.W./N.W. Headers: <b class="text-emerald-700">Cleared</b></span>
+              <span>Cleared Rows: <b id="lblClearedRows" class="text-slate-700 mono-font">0</b></span>
+            </div>
           </div>
-        </div>
 
-        <!-- Right Panel (7 cols): Interactive Paginated Preview -->
-        <div id="previewPanel" class="lg:col-span-7 bg-slate-950 rounded-2xl border border-slate-300 shadow-inner flex flex-col overflow-hidden">
-          <div id="previewToolbar" class="bg-slate-900 border-b border-slate-800 px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-bold text-slate-200 flex items-center gap-2">
-                <i class="fa-regular fa-file-lines text-emerald-400"></i>
-                Packing List Preview (All Rows Visible)
+          <!-- Section 2: Strict Page Break Manager -->
+          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <i class="fa-solid fa-scissors text-violet-600"></i>
+                2. Page Breaks (Active Tab)
               </span>
-              <span class="hidden sm:inline text-[10px] bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded-full">
-                Click any cell to edit • Click row # to toggle break
-              </span>
+              <span id="lblTotalPages" class="text-[10px] font-bold px-2 py-0.5 rounded bg-violet-100 text-violet-800 mono-font">1 Page</span>
             </div>
 
-            <!-- Zoom Controls -->
             <div class="flex items-center gap-1.5">
-              <div class="flex items-center bg-slate-950 border border-slate-700 rounded-lg p-0.5">
-                <button type="button" id="zoomOutBtn" disabled class="w-6 h-6 rounded text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer" title="Zoom Out">
-                  <i class="fa-solid fa-minus text-[10px]"></i>
-                </button>
-                <span id="zoomLabel" class="px-2 text-[10px] font-bold text-slate-200 mono-font min-w-[46px] text-center">90%</span>
-                <button type="button" id="zoomInBtn" disabled class="w-6 h-6 rounded text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer" title="Zoom In">
-                  <i class="fa-solid fa-plus text-[10px]"></i>
-                </button>
+              <input type="number" id="inputNewBreakRow" min="2" placeholder="Row # (e.g. 56)" class="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs mono-font font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+              <button type="button" id="btnAddBreak" class="px-3 py-1.5 bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold rounded-lg transition cursor-pointer">
+                <i class="fa-solid fa-plus mr-1"></i>Add
+              </button>
+            </div>
+
+            <div id="pageBreaksList" class="max-h-36 overflow-y-auto space-y-1 pr-1">
+              <!-- Dynamic page break chips -->
+            </div>
+          </div>
+
+          <!-- Section 3: Row Padding & Display -->
+          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+              <i class="fa-solid fa-up-down text-amber-600"></i>
+              3. Row Padding &amp; Display
+            </span>
+
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Item +pt</label>
+                <input type="number" id="inputPadMain" value="5" min="0" max="25" class="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs mono-font font-bold" />
               </div>
-              <button type="button" id="zoomFitBtn" disabled class="px-2 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-bold text-slate-200 disabled:opacity-35 disabled:pointer-events-none transition cursor-pointer">
-                Fit
+              <div>
+                <label class="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Remarks +pt</label>
+                <input type="number" id="inputPadRemarks" value="8" min="0" max="25" class="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs mono-font font-bold" />
+              </div>
+              <div>
+                <label class="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Font %</label>
+                <input type="number" id="inputFontScale" value="82" min="60" max="115" class="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs mono-font font-bold" />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+              <label class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="chkShowRowNumbers" class="accent-blue-600 rounded cursor-pointer">
+                <span>Show Row # Gutter</span>
+              </label>
+              <button type="button" id="btnApplyLayout" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-white text-[10px] font-bold rounded-lg cursor-pointer">
+                Apply Layout
               </button>
             </div>
           </div>
 
-          <!-- Paginated Canvas Viewport -->
-          <div id="previewViewport" class="flex-1 overflow-auto dark-scroll p-5 flex flex-col items-center gap-6 bg-slate-900/70">
-            <div class="w-full h-full flex flex-col items-center justify-center text-slate-500 text-xs gap-2 py-12">
-              <i class="fa-solid fa-print text-2xl text-slate-600"></i>
-              <span>Formatted Packing List pages will render here with every row intact</span>
+        </div>
+      </aside>
+
+      <!-- Collapsed Left Strip (Shown when sidebar is collapsed) -->
+      <div id="collapsedSidebarStrip" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col items-center py-3 px-1.5 gap-3 shrink-0">
+        <button type="button" id="btnExpandSidebar" class="w-9 h-9 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shadow cursor-pointer transition" title="Expand Formatting Fine-Tuning Studio">
+          <i class="fa-solid fa-sliders text-sm"></i>
+        </button>
+        <div class="w-6 h-[1px] bg-slate-200"></div>
+        <span class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 [writing-mode:vertical-rl] rotate-180 select-none">
+          Fine-Tuning Studio
+        </span>
+      </div>
+
+      <!-- Right Panel: Dominant Main Preview & Interactive PDF Editor -->
+      <section id="previewPanel" class="flex-1 min-w-0 bg-slate-950 rounded-2xl border border-slate-300 shadow-inner flex flex-col overflow-hidden relative">
+
+        <!-- Top Preview Tab Bar & Tools -->
+        <div id="previewToolbar" class="bg-slate-900 border-b border-slate-800 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+
+          <!-- Dual Mode Tabs -->
+          <div class="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <button type="button" id="tabAutoBtn" class="px-3 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer bg-blue-600 text-white shadow">
+              <i class="fa-solid fa-wand-magic-sparkles text-[11px]"></i>
+              <span>1. Auto-Formatted</span>
+            </button>
+            <button type="button" id="tabOriginalBtn" class="px-3 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer text-slate-400 hover:text-white hover:bg-slate-800">
+              <i class="fa-solid fa-pen-ruler text-[11px]"></i>
+              <span>2. Original (Editable)</span>
+            </button>
+          </div>
+
+          <!-- Original Mode Interactive Toolbar (Visible only when Original tab is active) -->
+          <div id="originalModeTools" class="hidden flex flex-wrap items-center gap-1.5 bg-slate-950/95 border border-slate-700/80 px-2 py-1 rounded-xl">
+
+            <!-- Tool Selector: Edit/Drag vs Box Select vs Eraser -->
+            <div class="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-0.5 text-[11px] font-bold">
+              <button type="button" id="toolEditDragBtn" class="px-2.5 py-1 rounded-md bg-indigo-600 text-white flex items-center gap-1.5 cursor-pointer transition" title="Double-click cell to type inline, single-click for options, or drag cell to move">
+                <i class="fa-solid fa-arrow-pointer text-[10px]"></i>
+                <span>Edit / Drag</span>
+              </button>
+              <button type="button" id="toolBoxSelectBtn" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition" title="Drag a box over multiple cells/items to select and bulk delete (or hold Shift + Drag anytime)">
+                <i class="fa-solid fa-vector-square text-[10px] text-sky-400"></i>
+                <span>Box Select</span>
+              </button>
+              <button type="button" id="toolEraserBtn" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition" title="Click any cell or text box to immediately clear it">
+                <i class="fa-solid fa-eraser text-[10px] text-rose-400"></i>
+                <span>Eraser</span>
+              </button>
             </div>
+
+            <div class="h-4 w-[1px] bg-slate-700"></div>
+
+            <!-- Add Text Box -->
+            <button type="button" id="btnAddTextBox" disabled class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition">
+              <i class="fa-solid fa-square-plus"></i>
+              <span>+ Text Box</span>
+            </button>
+
+            <!-- Undo Button -->
+            <button type="button" id="btnUndoOriginal" disabled class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-35 disabled:pointer-events-none border border-slate-700 text-slate-200 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition" title="Undo last change (Ctrl+Z)">
+              <i class="fa-solid fa-reply text-[10px] text-sky-400"></i>
+              <span>Undo</span>
+            </button>
+
+            <!-- Restore Button -->
+            <button type="button" id="btnRestoreOriginal" disabled class="px-2.5 py-1 bg-amber-600/90 hover:bg-amber-500 disabled:opacity-40 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition" title="Restore Original view and clear all edits">
+              <i class="fa-solid fa-clock-rotate-left text-[10px]"></i>
+              <span>Restore</span>
+            </button>
+          </div>
+
+          <!-- Auto Mode Hint (Visible only when Auto tab is active) -->
+          <div id="autoModeHint" class="hidden xl:flex items-center gap-1.5 text-[11px] text-slate-400">
+            <span class="bg-slate-800 text-slate-300 border border-slate-700 px-2.5 py-0.5 rounded-full">
+              Click any cell to edit text • Output follows active tab
+            </span>
+          </div>
+
+          <!-- Zoom Controls -->
+          <div class="flex items-center gap-1.5">
+            <div class="flex items-center bg-slate-950 border border-slate-700 rounded-lg p-0.5">
+              <button type="button" id="zoomOutBtn" disabled class="w-6 h-6 rounded text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer" title="Zoom Out">
+                <i class="fa-solid fa-minus text-[10px]"></i>
+              </button>
+              <span id="zoomLabel" class="px-2 text-[10px] font-bold text-slate-200 mono-font min-w-[44px] text-center">95%</span>
+              <button type="button" id="zoomInBtn" disabled class="w-6 h-6 rounded text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer" title="Zoom In">
+                <i class="fa-solid fa-plus text-[10px]"></i>
+              </button>
+            </div>
+            <button type="button" id="zoomFitBtn" disabled class="px-2 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-bold text-slate-200 disabled:opacity-35 disabled:pointer-events-none transition cursor-pointer">
+              Fit
+            </button>
           </div>
         </div>
 
-      </div>
+        <!-- Original Mode Quick Instruction Strip -->
+        <div id="originalGuideStrip" class="hidden bg-indigo-950/95 border-b border-indigo-800/80 px-4 py-1 text-[11px] text-indigo-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-bolt text-amber-400"></i>
+            <span><b>Quick Tips:</b> <b>Double-click</b> any cell to type directly • Use <b>Box Select</b> (or hold <b>Shift + Drag</b>) to draw a selection box and press <b>Delete</b> to bulk clear • <b>Ctrl+Z</b> to Undo.</span>
+          </div>
+          <span id="originalEditCounter" class="mono-font text-[10px] bg-indigo-900 border border-indigo-700 px-2 py-0.5 rounded text-indigo-200">0 Text Boxes</span>
+        </div>
+
+        <!-- Floating Bulk Selection Action Bar (Appears when cells/boxes are box-selected) -->
+        <div id="bulkSelectionBar" class="hidden absolute bottom-5 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 backdrop-blur border border-sky-500/60 text-white px-4 py-2 rounded-2xl shadow-2xl flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-2 text-xs font-extrabold text-sky-300 mono-font">
+            <i class="fa-solid fa-object-group"></i>
+            <span id="bulkSelectionCountLabel">0 items selected</span>
+          </div>
+
+          <div class="h-4 w-[1px] bg-slate-700"></div>
+
+          <button type="button" id="btnBulkDeleteSelected" class="px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold rounded-lg flex items-center gap-1.5 shadow cursor-pointer transition">
+            <i class="fa-solid fa-trash-can"></i>
+            <span>Delete Selected (Del)</span>
+          </button>
+
+          <button type="button" id="btnBulkDeleteRows" class="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer transition">
+            <i class="fa-solid fa-table-rows"></i>
+            <span>Clear Entire Row(s)</span>
+          </button>
+
+          <button type="button" id="btnClearMarqueeSelection" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-lg cursor-pointer transition">
+            Cancel (Esc)
+          </button>
+        </div>
+
+        <!-- Paginated Canvas Viewport -->
+        <div id="previewViewport" class="flex-1 overflow-auto dark-scroll p-5 flex flex-col items-center gap-6 bg-slate-900/70">
+          <div class="w-full h-full flex flex-col items-center justify-center text-slate-500 text-xs gap-2 py-12">
+            <i class="fa-solid fa-print text-2xl text-slate-600"></i>
+            <span>Upload an Excel file to preview Auto-Formatted output or edit the Original PDF layout</span>
+          </div>
+        </div>
+      </section>
+
     </div>
   </main>
 
-  <!-- Inline Cell Edit Modal -->
+  <!-- Marquee Selection Rectangle Overlay -->
+  <div id="marqueeSelectionRect"></div>
+
+  <!-- Inline Cell Edit & Delete Modal -->
   <div id="cellEditModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-[1px] flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
       <div class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
         <div class="text-xs font-bold flex items-center gap-2">
           <i class="fa-solid fa-pen-to-square text-blue-400"></i>
-          <span>Edit Cell <span id="modalCellCoord" class="mono-font text-amber-300">A1</span></span>
+          <span>Edit Item <span id="modalCellCoord" class="mono-font text-amber-300">A1</span></span>
         </div>
         <button type="button" id="btnCloseCellModal" class="text-slate-400 hover:text-white cursor-pointer">
           <i class="fa-solid fa-xmark"></i>
@@ -367,13 +576,86 @@
       </div>
       <div class="p-4 space-y-3">
         <textarea id="modalCellInput" rows="4" class="w-full p-2.5 border border-slate-300 rounded-xl text-xs mono-font text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 whitespace-pre"></textarea>
-        <div class="flex items-center justify-between">
+
+        <!-- Delete Item / Row Controls -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="btnDeleteCellItem" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold rounded-lg cursor-pointer" title="Clear text in this cell/item">
+              <i class="fa-solid fa-eraser mr-1"></i>Delete Cell
+            </button>
+            <button type="button" id="btnDeleteRowItem" class="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold rounded-lg cursor-pointer" title="Clear all cells in this entire row">
+              <i class="fa-solid fa-trash-can mr-1"></i>Delete Row
+            </button>
+          </div>
+
           <button type="button" id="btnInsertBreakHere" class="px-2.5 py-1.5 bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-700 text-[11px] font-bold rounded-lg cursor-pointer">
-            <i class="fa-solid fa-scissors mr-1"></i>Toggle Page Break Before Row
+            <i class="fa-solid fa-scissors mr-1"></i>Page Break
           </button>
-          <div class="flex items-center gap-2">
-            <button type="button" id="btnCancelCellModal" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg cursor-pointer">Cancel</button>
-            <button type="button" id="btnSaveCellModal" class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-lg cursor-pointer">Save Cell</button>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button type="button" id="btnCancelCellModal" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg cursor-pointer">Cancel</button>
+          <button type="button" id="btnSaveCellModal" class="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-lg cursor-pointer">Save Changes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Text Box Editor Modal -->
+  <div id="textBoxModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
+        <div class="text-xs font-bold flex items-center gap-2">
+          <i class="fa-solid fa-font text-emerald-400"></i>
+          <span id="textBoxModalTitle">Add Custom Text Box</span>
+        </div>
+        <button type="button" id="btnCloseTextBoxModal" class="text-slate-400 hover:text-white cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Text Content</label>
+          <textarea id="tbTextInput" rows="3" placeholder="Enter custom text, remark, stamp or note..." class="w-full p-2.5 border border-slate-300 rounded-xl text-xs mono-font text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 whitespace-pre"></textarea>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Target Page</label>
+            <select id="tbPageSelect" class="w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Font Size (pt)</label>
+            <input type="number" id="tbFontSizeInput" value="10" min="6" max="36" class="w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold mono-font text-slate-800" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Text Color</label>
+            <input type="color" id="tbColorInput" value="#000000" class="w-full h-[30px] p-0.5 bg-white border border-slate-300 rounded-lg cursor-pointer" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-4 pt-1">
+          <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" id="tbBoldCheck" checked class="accent-emerald-600 rounded cursor-pointer">
+            <span>Bold</span>
+          </label>
+          <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" id="tbBorderCheck" class="accent-emerald-600 rounded cursor-pointer">
+            <span>Box Border</span>
+          </label>
+          <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" id="tbBgWhiteCheck" checked class="accent-emerald-600 rounded cursor-pointer">
+            <span>Opaque White Fill</span>
+          </label>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <button type="button" id="btnDeleteTextBoxModal" class="hidden px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-lg cursor-pointer">
+            <i class="fa-solid fa-trash-can mr-1"></i>Delete Box
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" id="btnCancelTextBoxModal" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg cursor-pointer">Cancel</button>
+            <button type="button" id="btnSaveTextBoxModal" class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg cursor-pointer">Save Text Box</button>
           </div>
         </div>
       </div>
@@ -387,9 +669,17 @@
     const appState = {
       files: [],
       activeIndex: -1,
-      zoomLevel: 0.90,
+      previewTab: 'auto',      // 'auto' | 'original'
+      originalTool: 'edit',    // 'edit' | 'box-select' | 'eraser'
+      sidebarCollapsed: false,
+      zoomLevel: 0.95,
       showRowGutter: false,
       editingTarget: null,
+      editingTextBoxId: null,
+      selectedTextBoxId: null,
+      selectedCellKeys: new Set(),  // Set of "r,c" strings
+      selectedBoxIds: new Set(),    // Set of floating textBox ids
+      isInlineEditing: false,
       isExporting: false
     };
 
@@ -425,32 +715,6 @@
     // =========================================================================
     // ACCURATE BIFF8 (.xls) STYLE & COLUMN WIDTH EXTRACTOR
     // =========================================================================
-    function decodeBiffString(bytes, view, offset, maxEnd) {
-      if (offset >= maxEnd) return { text: '', nextOffset: offset };
-      const cch = view.getUint16(offset, true);
-      let pos = offset + 2;
-      if (pos >= maxEnd) return { text: '', nextOffset: maxEnd };
-      const flags = bytes[pos++];
-      const isCompressed = (flags & 0x01) === 0;
-      const hasAsianPhonetic = Boolean(flags & 0x04);
-      const hasRichText = Boolean(flags & 0x08);
-      const cRun = hasRichText && pos + 2 <= maxEnd ? (pos += 2, view.getUint16(pos - 2, true)) : 0;
-      const cbExtRst = hasAsianPhonetic && pos + 4 <= maxEnd ? (pos += 4, view.getUint32(pos - 4, true)) : 0;
-
-      let text = '';
-      if (isCompressed) {
-        const take = Math.min(cch, maxEnd - pos);
-        for (let i = 0; i < take; i++) text += String.fromCharCode(bytes[pos + i]);
-        pos += take;
-      } else {
-        const takeChars = Math.min(cch, Math.floor((maxEnd - pos) / 2));
-        for (let i = 0; i < takeChars; i++) text += String.fromCharCode(view.getUint16(pos + i * 2, true));
-        pos += takeChars * 2;
-      }
-      pos = Math.min(maxEnd, pos + cRun * 4 + cbExtRst);
-      return { text, nextOffset: pos };
-    }
-
     function extractBiff8Formatting(arrayBuffer) {
       const bytes = new Uint8Array(arrayBuffer);
       if (bytes.length < 512 || bytes[0] !== 0xD0 || bytes[1] !== 0xCF || bytes[2] !== 0x11 || bytes[3] !== 0xE0) {
@@ -687,8 +951,17 @@
       return { fonts, xfs, colWidthsChars, rowHeightsPt, cellXfMap };
     }
 
+    function cloneGrid(grid) {
+      return grid.map(row => row.map(cell => ({
+        v: cell.v,
+        w: cell.w,
+        t: cell.t,
+        s: cell.s ? JSON.parse(JSON.stringify(cell.s)) : {}
+      })));
+    }
+
     // =========================================================================
-    // FULL AUTOMATION ENGINE (Exact Column Widths, Font Sizes, Alignment & Breaks)
+    // FULL AUTOMATION & ORIGINAL SNAPSHOT PARSER
     // =========================================================================
     function parseAndAutomateWorkbook(fileName, arrayBuffer) {
       const originalBuffer = arrayBuffer.slice(0);
@@ -709,7 +982,7 @@
       const maxRow = Math.max(range.e.r, 10);
       const maxCol = Math.max(range.e.c, COL_BF);
 
-      const grid = [];
+      const rawOriginalGrid = [];
       for (let r = 0; r <= maxRow; r++) {
         const rowArr = [];
         for (let c = 0; c <= maxCol; c++) {
@@ -747,7 +1020,7 @@
             s: styleObj
           });
         }
-        grid.push(rowArr);
+        rawOriginalGrid.push(rowArr);
       }
 
       const merges = (ws['!merges'] || []).map(m => ({
@@ -755,7 +1028,6 @@
         e: { r: m.e.r, c: m.e.c }
       }));
 
-      // Store exact character width (wch) so exported .xlsx matches original column proportions
       const colWidthsWch = [];
       const wsCols = ws['!cols'] || [];
       for (let c = 0; c <= maxCol; c++) {
@@ -780,35 +1052,38 @@
         }
       }
 
+      const autoGrid = cloneGrid(rawOriginalGrid);
+      const originalEditableGrid = cloneGrid(rawOriginalGrid);
+
       const findMerge = (r, c) => merges.find(m => r >= m.s.r && r <= m.e.r && c >= m.s.c && c <= m.e.c);
 
-      const clearCellOrMerge = (r, c) => {
+      const clearAutoCellOrMerge = (r, c) => {
         const m = findMerge(r, c);
         if (m) {
           for (let rr = m.s.r; rr <= m.e.r; rr++) {
             for (let cc = m.s.c; cc <= m.e.c; cc++) {
-              if (grid[rr] && grid[rr][cc]) {
-                grid[rr][cc].v = '';
-                grid[rr][cc].w = '';
+              if (autoGrid[rr] && autoGrid[rr][cc]) {
+                autoGrid[rr][cc].v = '';
+                autoGrid[rr][cc].w = '';
               }
             }
           }
-        } else if (grid[r] && grid[r][c]) {
-          grid[r][c].v = '';
-          grid[r][c].w = '';
+        } else if (autoGrid[r] && autoGrid[r][c]) {
+          autoGrid[r][c].v = '';
+          autoGrid[r][c].w = '';
         }
       };
 
-      const getCellText = (r, c) => {
-        if (!grid[r] || !grid[r][c]) return '';
-        const val = grid[r][c].w !== '' ? grid[r][c].w : grid[r][c].v;
+      const getAutoCellText = (r, c) => {
+        if (!autoGrid[r] || !autoGrid[r][c]) return '';
+        const val = autoGrid[r][c].w !== '' ? autoGrid[r][c].w : autoGrid[r][c].v;
         return val === undefined || val === null ? '' : String(val);
       };
 
       // --- STEP 1: Check Column C for "SAMPLE" ---
       let foundSample = false;
       for (let r = 0; r <= maxRow; r++) {
-        if (getCellText(r, COL_C).toUpperCase().includes('SAMPLE')) {
+        if (getAutoCellText(r, COL_C).toUpperCase().includes('SAMPLE')) {
           foundSample = true;
           break;
         }
@@ -818,7 +1093,7 @@
       let clearedHeaderCells = 0;
       for (let r = 0; r <= maxRow; r++) {
         for (let c = COL_AX; c <= Math.min(maxCol, COL_BF + 2); c++) {
-          const txt = getCellText(r, c).trim().toUpperCase();
+          const txt = getAutoCellText(r, c).trim().toUpperCase();
           if (
             txt === 'G.W.' ||
             txt === 'N.W.' ||
@@ -829,7 +1104,7 @@
             txt === 'KG/CTN' ||
             txt === 'TOTAL KG'
           ) {
-            clearCellOrMerge(r, c);
+            clearAutoCellOrMerge(r, c);
             clearedHeaderCells++;
           }
         }
@@ -842,21 +1117,21 @@
       let originalRemarksJ = '';
 
       for (let i = 1; i <= maxRow; i++) {
-        const textB = getCellText(i, COL_B).trim();
-        const textC = getCellText(i, COL_C).trim();
+        const textB = getAutoCellText(i, COL_B).trim();
+        const textC = getAutoCellText(i, COL_C).trim();
 
         if (textB !== '' && textC !== '') {
-          clearCellOrMerge(i, COL_AX);
-          clearCellOrMerge(i, COL_BB);
-          clearCellOrMerge(i, COL_BF);
+          clearAutoCellOrMerge(i, COL_AX);
+          clearAutoCellOrMerge(i, COL_BB);
+          clearAutoCellOrMerge(i, COL_BF);
           clearCount++;
         }
 
         if (textC.toUpperCase().includes('TOTAL')) {
-          const azRaw = getCellText(i, COL_AZ).trim();
+          const azRaw = getAutoCellText(i, COL_AZ).trim();
           if (azRaw !== '') totalValStr = azRaw;
-          clearCellOrMerge(i, COL_AZ);
-          clearCellOrMerge(i, COL_BD);
+          clearAutoCellOrMerge(i, COL_AZ);
+          clearAutoCellOrMerge(i, COL_BD);
         }
 
         if (textB.toUpperCase().includes('REMARKS')) {
@@ -866,22 +1141,22 @@
 
       // --- STEP 4: Append Total GW + optional (Including Sample) to Remarks in Col J ---
       if (remarksRow >= 0) {
-        originalRemarksJ = getCellText(remarksRow, COL_J);
+        originalRemarksJ = getAutoCellText(remarksRow, COL_J);
       }
       const spaceCount = 40;
       const finalRemarksJ = buildRemarksWithTotal(originalRemarksJ, totalValStr, foundSample, spaceCount);
       if (remarksRow >= 0 && finalRemarksJ !== '') {
-        grid[remarksRow][COL_J].v = finalRemarksJ;
-        grid[remarksRow][COL_J].w = finalRemarksJ;
+        autoGrid[remarksRow][COL_J].v = finalRemarksJ;
+        autoGrid[remarksRow][COL_J].w = finalRemarksJ;
       }
 
       // --- STEP 5: Strict Page Breaks before "BANDAI NAMCO TRADING" ---
-      const pageBreaks = [];
+      const detectedBreaks = [];
       for (let r = 0; r <= maxRow; r++) {
         for (let cIdx = 0; cIdx < 26; cIdx++) {
-          if (getCellText(r, cIdx).toUpperCase().includes('BANDAI NAMCO TRADING')) {
-            if (r > 4 && !pageBreaks.includes(r)) {
-              pageBreaks.push(r);
+          if (getAutoCellText(r, cIdx).toUpperCase().includes('BANDAI NAMCO TRADING')) {
+            if (r > 4 && !detectedBreaks.includes(r)) {
+              detectedBreaks.push(r);
             }
             break;
           }
@@ -897,11 +1172,25 @@
         sheetName: firstSheetName,
         maxRow,
         maxCol,
-        grid,
         merges,
         colWidthsWch,
         baseRowHeights,
-        rowHeights: [...baseRowHeights],
+
+        // Mode 1: Auto-Formatted Data
+        autoGrid,
+        autoRowHeights: [...baseRowHeights],
+        autoPageBreaks: [...detectedBreaks],
+
+        // Mode 2: Original Editable Data, Undo Stack & Snapshot
+        rawOriginalGrid,
+        originalEditableGrid,
+        originalRowHeights: [...baseRowHeights],
+        initialOriginalBreaks: [...detectedBreaks],
+        originalPageBreaks: [...detectedBreaks],
+        originalTextBoxes: [],
+        originalUndoStack: [],
+
+        // Auto-format parameters
         foundSample,
         clearCount,
         clearedHeaderCells,
@@ -910,14 +1199,42 @@
         originalRemarksJ,
         spaceCount,
         finalRemarksJ,
-        pageBreaks,
         padMain: 5,
         padRemarks: 8,
         fontScalePct: 82
       };
 
-      recalculateRowHeights(fileObj);
+      recalculateRowHeightsForMode(fileObj, 'auto');
+      recalculateRowHeightsForMode(fileObj, 'original');
       return fileObj;
+    }
+
+    function pushOriginalUndoSnapshot(f) {
+      if (!f) return;
+      f.originalUndoStack.push({
+        grid: cloneGrid(f.originalEditableGrid),
+        pageBreaks: [...f.originalPageBreaks],
+        textBoxes: JSON.parse(JSON.stringify(f.originalTextBoxes))
+      });
+      if (f.originalUndoStack.length > 25) {
+        f.originalUndoStack.shift();
+      }
+      updateUndoButtonState();
+    }
+
+    function undoOriginalEdit() {
+      const f = getActiveFile();
+      if (!f || !f.originalUndoStack.length) return;
+      const snap = f.originalUndoStack.pop();
+      f.originalEditableGrid = snap.grid;
+      f.originalPageBreaks = snap.pageBreaks;
+      f.originalTextBoxes = snap.textBoxes;
+      clearMarqueeSelection();
+      recalculateRowHeightsForMode(f, 'original');
+      updateUndoButtonState();
+      renderPageBreaksSidebar();
+      renderPaginatedPreview();
+      statusText.textContent = 'Undid last edit';
     }
 
     function buildRemarksWithTotal(origJ, totalGw, isSample, spaces) {
@@ -932,12 +1249,15 @@
       return lines.join('\n');
     }
 
-    function recalculateRowHeights(fileObj) {
-      const { grid, maxRow, baseRowHeights, rowHeights, padMain, padRemarks, remarksRow } = fileObj;
+    function recalculateRowHeightsForMode(fileObj, mode) {
+      const targetGrid = mode === 'original' ? fileObj.originalEditableGrid : fileObj.autoGrid;
+      const targetHeights = mode === 'original' ? fileObj.originalRowHeights : fileObj.autoRowHeights;
+      const { maxRow, baseRowHeights, padMain, padRemarks, remarksRow } = fileObj;
+
       for (let i = 0; i <= maxRow; i++) {
-        const textB = String(grid[i]?.[COL_B]?.w || grid[i]?.[COL_B]?.v || '').trim();
-        const textC = String(grid[i]?.[COL_C]?.w || grid[i]?.[COL_C]?.v || '').trim();
-        const textJ = String(grid[i]?.[COL_J]?.w || grid[i]?.[COL_J]?.v || '').trim();
+        const textB = String(targetGrid[i]?.[COL_B]?.w || targetGrid[i]?.[COL_B]?.v || '').trim();
+        const textC = String(targetGrid[i]?.[COL_C]?.w || targetGrid[i]?.[COL_C]?.v || '').trim();
+        const textJ = String(targetGrid[i]?.[COL_J]?.w || targetGrid[i]?.[COL_J]?.v || '').trim();
 
         const isMainItem = (textB !== '' && textC !== '' && !textC.toUpperCase().includes('DESCRIPTION'));
         const isRem = (i === remarksRow || textJ.length > 30);
@@ -953,22 +1273,68 @@
           h = Math.max(h, maxLines * 13 + padMain);
         }
 
-        rowHeights[i] = Math.min(409, h);
+        targetHeights[i] = Math.min(409, h);
       }
     }
 
+    function getModeState(f, mode = appState.previewTab) {
+      if (mode === 'original') {
+        return {
+          grid: f.originalEditableGrid,
+          rowHeights: f.originalRowHeights,
+          pageBreaks: f.originalPageBreaks,
+          textBoxes: f.originalTextBoxes
+        };
+      }
+      return {
+        grid: f.autoGrid,
+        rowHeights: f.autoRowHeights,
+        pageBreaks: f.autoPageBreaks,
+        textBoxes: []
+      };
+    }
+
     // =========================================================================
-    // UI BINDING & INTERACTIVE PREVIEW RENDERING
+    // DOM REFERENCES & SIDEBAR COLLAPSE / EXPAND
     // =========================================================================
     const fileInput = document.getElementById('fileInput');
     const dropZoneBar = document.getElementById('dropZoneBar');
     const uploadHeaderBtn = document.getElementById('uploadHeaderBtn');
     const batchFileSelect = document.getElementById('batchFileSelect');
     const reapplyAutoBtn = document.getElementById('reapplyAutoBtn');
+    const resetBtnLabel = document.getElementById('resetBtnLabel');
     const downloadOriginalBtn = document.getElementById('downloadOriginalBtn');
     const exportBothBtn = document.getElementById('exportBothBtn');
+    const exportBothLabel = document.getElementById('exportBothLabel');
     const exportBatchBtn = document.getElementById('exportBatchBtn');
     const batchCountBtn = document.getElementById('batchCountBtn');
+    const headerActiveModeHint = document.getElementById('headerActiveModeHint');
+
+    const controlSidebar = document.getElementById('controlSidebar');
+    const collapsedSidebarStrip = document.getElementById('collapsedSidebarStrip');
+    const btnCollapseSidebar = document.getElementById('btnCollapseSidebar');
+    const btnExpandSidebar = document.getElementById('btnExpandSidebar');
+
+    const tabAutoBtn = document.getElementById('tabAutoBtn');
+    const tabOriginalBtn = document.getElementById('tabOriginalBtn');
+    const originalModeTools = document.getElementById('originalModeTools');
+    const autoModeHint = document.getElementById('autoModeHint');
+    const originalGuideStrip = document.getElementById('originalGuideStrip');
+    const originalEditCounter = document.getElementById('originalEditCounter');
+
+    const toolEditDragBtn = document.getElementById('toolEditDragBtn');
+    const toolBoxSelectBtn = document.getElementById('toolBoxSelectBtn');
+    const toolEraserBtn = document.getElementById('toolEraserBtn');
+    const btnAddTextBox = document.getElementById('btnAddTextBox');
+    const btnUndoOriginal = document.getElementById('btnUndoOriginal');
+    const btnRestoreOriginal = document.getElementById('btnRestoreOriginal');
+
+    const bulkSelectionBar = document.getElementById('bulkSelectionBar');
+    const bulkSelectionCountLabel = document.getElementById('bulkSelectionCountLabel');
+    const btnBulkDeleteSelected = document.getElementById('btnBulkDeleteSelected');
+    const btnBulkDeleteRows = document.getElementById('btnBulkDeleteRows');
+    const btnClearMarqueeSelection = document.getElementById('btnClearMarqueeSelection');
+    const marqueeSelectionRect = document.getElementById('marqueeSelectionRect');
 
     const statusText = document.getElementById('statusText');
     const sampleBadge = document.getElementById('sampleBadge');
@@ -1004,14 +1370,269 @@
     const zoomFitBtn = document.getElementById('zoomFitBtn');
     const zoomLabel = document.getElementById('zoomLabel');
 
+    // Cell Edit Modal Refs
     const cellEditModal = document.getElementById('cellEditModal');
     const modalCellCoord = document.getElementById('modalCellCoord');
     const modalCellInput = document.getElementById('modalCellInput');
     const btnCloseCellModal = document.getElementById('btnCloseCellModal');
     const btnCancelCellModal = document.getElementById('btnCancelCellModal');
     const btnSaveCellModal = document.getElementById('btnSaveCellModal');
+    const btnDeleteCellItem = document.getElementById('btnDeleteCellItem');
+    const btnDeleteRowItem = document.getElementById('btnDeleteRowItem');
     const btnInsertBreakHere = document.getElementById('btnInsertBreakHere');
 
+    // Text Box Modal Refs
+    const textBoxModal = document.getElementById('textBoxModal');
+    const textBoxModalTitle = document.getElementById('textBoxModalTitle');
+    const tbTextInput = document.getElementById('tbTextInput');
+    const tbPageSelect = document.getElementById('tbPageSelect');
+    const tbFontSizeInput = document.getElementById('tbFontSizeInput');
+    const tbColorInput = document.getElementById('tbColorInput');
+    const tbBoldCheck = document.getElementById('tbBoldCheck');
+    const tbBorderCheck = document.getElementById('tbBorderCheck');
+    const tbBgWhiteCheck = document.getElementById('tbBgWhiteCheck');
+    const btnCloseTextBoxModal = document.getElementById('btnCloseTextBoxModal');
+    const btnCancelTextBoxModal = document.getElementById('btnCancelTextBoxModal');
+    const btnSaveTextBoxModal = document.getElementById('btnSaveTextBoxModal');
+    const btnDeleteTextBoxModal = document.getElementById('btnDeleteTextBoxModal');
+
+    function updateUndoButtonState() {
+      const f = getActiveFile();
+      btnUndoOriginal.disabled = !f || !f.originalUndoStack.length;
+    }
+
+    function setSidebarCollapsed(collapsed) {
+      appState.sidebarCollapsed = collapsed;
+      controlSidebar.classList.toggle('hidden', collapsed);
+      collapsedSidebarStrip.classList.toggle('hidden', !collapsed);
+    }
+
+    btnCollapseSidebar.addEventListener('click', () => setSidebarCollapsed(true));
+    btnExpandSidebar.addEventListener('click', () => setSidebarCollapsed(false));
+
+    // =========================================================================
+    // ORIGINAL TOOL MODE SWITCHING (EDIT/DRAG | BOX SELECT | ERASER)
+    // =========================================================================
+    function setOriginalTool(tool) {
+      appState.originalTool = tool;
+
+      const baseClass = 'px-2.5 py-1 rounded-md text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition';
+      toolEditDragBtn.className = tool === 'edit'
+        ? 'px-2.5 py-1 rounded-md bg-indigo-600 text-white flex items-center gap-1.5 cursor-pointer transition shadow'
+        : baseClass;
+      toolBoxSelectBtn.className = tool === 'box-select'
+        ? 'px-2.5 py-1 rounded-md bg-sky-600 text-white flex items-center gap-1.5 cursor-pointer transition shadow'
+        : baseClass;
+      toolEraserBtn.className = tool === 'eraser'
+        ? 'px-2.5 py-1 rounded-md bg-rose-600 text-white flex items-center gap-1.5 cursor-pointer transition shadow'
+        : baseClass;
+
+      previewViewport.classList.toggle('tool-box-select', appState.previewTab === 'original' && tool === 'box-select');
+      previewViewport.classList.toggle('tool-eraser', appState.previewTab === 'original' && tool === 'eraser');
+
+      if (tool !== 'box-select') {
+        clearMarqueeSelection();
+      }
+
+      if (getActiveFile()) {
+        renderPaginatedPreview();
+      }
+    }
+
+    toolEditDragBtn.addEventListener('click', () => setOriginalTool('edit'));
+    toolBoxSelectBtn.addEventListener('click', () => setOriginalTool('box-select'));
+    toolEraserBtn.addEventListener('click', () => setOriginalTool('eraser'));
+
+    // =========================================================================
+    // TAB SWITCHING (AUTO-FORMATTED VS ORIGINAL EDITABLE)
+    // =========================================================================
+    function setPreviewTab(tab) {
+      appState.previewTab = tab;
+      const isOrig = tab === 'original';
+
+      tabAutoBtn.className = isOrig
+        ? 'px-3 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer text-slate-400 hover:text-white hover:bg-slate-800'
+        : 'px-3 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer bg-blue-600 text-white shadow';
+
+      tabOriginalBtn.className = isOrig
+        ? 'px-3 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer bg-indigo-600 text-white shadow'
+        : 'px-3 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer text-slate-400 hover:text-white hover:bg-slate-800';
+
+      originalModeTools.classList.toggle('hidden', !isOrig);
+      autoModeHint.classList.toggle('hidden', isOrig);
+      originalGuideStrip.classList.toggle('hidden', !isOrig);
+
+      previewViewport.classList.toggle('tool-box-select', isOrig && appState.originalTool === 'box-select');
+      previewViewport.classList.toggle('tool-eraser', isOrig && appState.originalTool === 'eraser');
+
+      if (!isOrig) {
+        clearMarqueeSelection();
+        headerActiveModeHint.textContent = 'Output Target: Auto-Formatted';
+        headerActiveModeHint.className = 'text-emerald-400 font-bold';
+        exportBothLabel.textContent = 'Export Auto (Excel + PDF)';
+        resetBtnLabel.textContent = 'Reset Auto';
+      } else {
+        headerActiveModeHint.textContent = 'Output Target: Original (Edited)';
+        headerActiveModeHint.className = 'text-indigo-400 font-bold';
+        exportBothLabel.textContent = 'Export Original (Excel + PDF)';
+        resetBtnLabel.textContent = 'Restore Original';
+        updateUndoButtonState();
+      }
+
+      if (getActiveFile()) {
+        renderPageBreaksSidebar();
+        renderPaginatedPreview();
+      }
+    }
+
+    tabAutoBtn.addEventListener('click', () => setPreviewTab('auto'));
+    tabOriginalBtn.addEventListener('click', () => setPreviewTab('original'));
+
+    function restoreOriginalModeData() {
+      const f = getActiveFile();
+      if (!f) return;
+      pushOriginalUndoSnapshot(f);
+      f.originalEditableGrid = cloneGrid(f.rawOriginalGrid);
+      f.originalPageBreaks = [...f.initialOriginalBreaks];
+      f.originalTextBoxes = [];
+      appState.selectedTextBoxId = null;
+      clearMarqueeSelection();
+      recalculateRowHeightsForMode(f, 'original');
+      renderPageBreaksSidebar();
+      renderPaginatedPreview();
+      statusText.textContent = `Restored "${f.fileName}" Original tab back to untouched initial state`;
+    }
+
+    btnRestoreOriginal.addEventListener('click', restoreOriginalModeData);
+
+    // =========================================================================
+    // MARQUEE BOX-SELECT & BULK DELETE LOGIC
+    // =========================================================================
+    let marqueeDrag = null; // { startX, startY, additive }
+
+    function clearMarqueeSelection() {
+      appState.selectedCellKeys.clear();
+      appState.selectedBoxIds.clear();
+      previewViewport.querySelectorAll('.cell-marquee-selected').forEach(el => el.classList.remove('cell-marquee-selected'));
+      previewViewport.querySelectorAll('.tb-marquee-selected').forEach(el => el.classList.remove('tb-marquee-selected'));
+      bulkSelectionBar.classList.add('hidden');
+    }
+
+    function updateBulkSelectionUI() {
+      const totalSelected = appState.selectedCellKeys.size + appState.selectedBoxIds.size;
+      if (totalSelected === 0) {
+        bulkSelectionBar.classList.add('hidden');
+        return;
+      }
+      const parts = [];
+      if (appState.selectedCellKeys.size > 0) parts.push(`${appState.selectedCellKeys.size} cell${appState.selectedCellKeys.size > 1 ? 's' : ''}`);
+      if (appState.selectedBoxIds.size > 0) parts.push(`${appState.selectedBoxIds.size} text box${appState.selectedBoxIds.size > 1 ? 'es' : ''}`);
+      bulkSelectionCountLabel.textContent = `${parts.join(' + ')} selected`;
+      bulkSelectionBar.classList.remove('hidden');
+    }
+
+    function rectsIntersect(r1, r2) {
+      return !(r2.left > r1.right || r2.right < r1.left || r2.top > r1.bottom || r2.bottom < r1.top);
+    }
+
+    function deleteSelectedMarqueeItems(clearWholeRows = false) {
+      const f = getActiveFile();
+      if (!f) return;
+      if (appState.selectedCellKeys.size === 0 && appState.selectedBoxIds.size === 0) return;
+
+      pushOriginalUndoSnapshot(f);
+      const grid = f.originalEditableGrid;
+
+      if (clearWholeRows) {
+        const rowsToClear = new Set();
+        appState.selectedCellKeys.forEach(key => {
+          const r = Number(key.split(',')[0]);
+          rowsToClear.add(r);
+        });
+        rowsToClear.forEach(r => {
+          for (let c = 0; c <= f.maxCol; c++) {
+            if (grid[r]?.[c]) {
+              grid[r][c].v = '';
+              grid[r][c].w = '';
+            }
+          }
+        });
+        statusText.textContent = `Cleared ${rowsToClear.size} entire row(s)`;
+      } else {
+        let clearedCells = 0;
+        appState.selectedCellKeys.forEach(key => {
+          const [r, c] = key.split(',').map(Number);
+          const m = f.merges.find(mg => r >= mg.s.r && r <= mg.e.r && c >= mg.s.c && c <= mg.e.c);
+          if (m) {
+            for (let rr = m.s.r; rr <= m.e.r; rr++) {
+              for (let cc = m.s.c; cc <= m.e.c; cc++) {
+                if (grid[rr]?.[cc]) {
+                  grid[rr][cc].v = '';
+                  grid[rr][cc].w = '';
+                }
+              }
+            }
+          } else if (grid[r]?.[c]) {
+            grid[r][c].v = '';
+            grid[r][c].w = '';
+          }
+          clearedCells++;
+        });
+
+        const deletedBoxes = appState.selectedBoxIds.size;
+        if (deletedBoxes > 0) {
+          f.originalTextBoxes = f.originalTextBoxes.filter(tb => !appState.selectedBoxIds.has(tb.id));
+        }
+        statusText.textContent = `Deleted ${clearedCells} cell(s) and ${deletedBoxes} text box(es)`;
+      }
+
+      clearMarqueeSelection();
+      recalculateRowHeightsForMode(f, 'original');
+      renderPaginatedPreview();
+    }
+
+    btnBulkDeleteSelected.addEventListener('click', () => deleteSelectedMarqueeItems(false));
+    btnBulkDeleteRows.addEventListener('click', () => deleteSelectedMarqueeItems(true));
+    btnClearMarqueeSelection.addEventListener('click', clearMarqueeSelection);
+
+    // Keyboard shortcuts: Delete/Backspace for selected items, Ctrl+Z for Undo, Esc to clear selection
+    window.addEventListener('keydown', (e) => {
+      if (e.target.matches('input, textarea, select')) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (appState.previewTab === 'original') {
+          e.preventDefault();
+          undoOriginalEdit();
+        }
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        clearMarqueeSelection();
+        return;
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && appState.previewTab === 'original') {
+        if (appState.selectedCellKeys.size > 0 || appState.selectedBoxIds.size > 0) {
+          e.preventDefault();
+          deleteSelectedMarqueeItems(false);
+        } else if (appState.selectedTextBoxId) {
+          const f = getActiveFile();
+          if (f) {
+            e.preventDefault();
+            pushOriginalUndoSnapshot(f);
+            f.originalTextBoxes = f.originalTextBoxes.filter(tb => tb.id !== appState.selectedTextBoxId);
+            appState.selectedTextBoxId = null;
+            renderPaginatedPreview();
+            statusText.textContent = 'Deleted selected text box';
+          }
+        }
+      }
+    });
+
+    // =========================================================================
+    // FILE UPLOAD & STATE INITIALIZATION
+    // =========================================================================
     function getActiveFile() {
       return appState.files[appState.activeIndex] || null;
     }
@@ -1021,14 +1642,14 @@
 
     dropZoneBar.addEventListener('dragover', (e) => {
       e.preventDefault();
-      dropZoneBar.classList.add('border-blue-500', 'bg-blue-50/80');
+      dropZoneBar.classList.add('border-blue-600', 'bg-blue-100');
     });
     dropZoneBar.addEventListener('dragleave', () => {
-      dropZoneBar.classList.remove('border-blue-500', 'bg-blue-50/80');
+      dropZoneBar.classList.remove('border-blue-600', 'bg-blue-100');
     });
     dropZoneBar.addEventListener('drop', (e) => {
       e.preventDefault();
-      dropZoneBar.classList.remove('border-blue-500', 'bg-blue-50/80');
+      dropZoneBar.classList.remove('border-blue-600', 'bg-blue-100');
       if (e.dataTransfer.files.length) handleFilesUpload(e.dataTransfer.files);
     });
     fileInput.addEventListener('change', (e) => {
@@ -1054,9 +1675,10 @@
 
       appState.files = newEntries;
       appState.activeIndex = 0;
+      clearMarqueeSelection();
       refreshFileSelector();
       loadActiveFileToUI();
-      statusText.textContent = `Formatted ${newEntries.length} file(s) — Ready to fine-tune or click "Export Excel + PDF"`;
+      statusText.textContent = `Loaded ${newEntries.length} file(s) — Switch tabs to preview Auto-Formatted or edit Original PDF`;
     }
 
     function refreshFileSelector() {
@@ -1082,16 +1704,21 @@
 
     batchFileSelect.addEventListener('change', (e) => {
       appState.activeIndex = Number(e.target.value);
+      clearMarqueeSelection();
       loadActiveFileToUI();
     });
 
     reapplyAutoBtn.addEventListener('click', () => {
       const current = getActiveFile();
       if (!current) return;
-      const resetObj = parseAndAutomateWorkbook(current.fileName, current.originalBuffer);
-      appState.files[appState.activeIndex] = resetObj;
-      loadActiveFileToUI();
-      statusText.textContent = `Reset "${resetObj.fileName}" back to clean automated output`;
+      if (appState.previewTab === 'original') {
+        restoreOriginalModeData();
+      } else {
+        const resetObj = parseAndAutomateWorkbook(current.fileName, current.originalBuffer);
+        appState.files[appState.activeIndex] = resetObj;
+        loadActiveFileToUI();
+        statusText.textContent = `Reset "${resetObj.fileName}" Auto-Formatted tab back to clean automated rules`;
+      }
     });
 
     function loadActiveFileToUI() {
@@ -1104,25 +1731,27 @@
       zoomOutBtn.disabled = !hasFile;
       zoomInBtn.disabled = !hasFile;
       zoomFitBtn.disabled = !hasFile;
+      btnAddTextBox.disabled = !hasFile;
+      btnRestoreOriginal.disabled = !hasFile;
+      updateUndoButtonState();
 
       emptyControlsPlaceholder.classList.toggle('hidden', hasFile);
       controlsContent.classList.toggle('hidden', !hasFile);
 
       if (!f) return;
 
-      activeFileLabel.textContent = `${f.fileName} (${f.maxRow + 1} rows × ${f.maxCol + 1} cols)`;
+      activeFileLabel.textContent = `${f.fileName} (${f.maxRow + 1}×${f.maxCol + 1})`;
       kpiClearCount.textContent = String(f.clearCount);
       kpiClearedHeaderCells.textContent = String(f.clearedHeaderCells);
-      kpiBreakCount.textContent = String(f.pageBreaks.length);
       kpiTotalGw.textContent = f.totalValStr || 'Not Found';
 
       sampleBadge.classList.remove('hidden');
       if (f.foundSample) {
-        sampleBadge.textContent = 'SAMPLE DETECTED: + (Including Sample)';
-        sampleBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full mono-font bg-amber-100 text-amber-800 border border-amber-300';
+        sampleBadge.textContent = 'SAMPLE DETECTED';
+        sampleBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full mono-font bg-amber-100 text-amber-800 border border-amber-300 shrink-0';
       } else {
-        sampleBadge.textContent = 'NO SAMPLE: Standard Total GW';
-        sampleBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full mono-font bg-emerald-100 text-emerald-800 border border-emerald-300';
+        sampleBadge.textContent = 'NO SAMPLE';
+        sampleBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full mono-font bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0';
       }
 
       chkSampleDetected.checked = f.foundSample;
@@ -1141,7 +1770,7 @@
     }
 
     // =========================================================================
-    // FINE-TUNING INTERACTIVE CONTROLS
+    // FINE-TUNING SIDEBAR CONTROLS
     // =========================================================================
     chkSampleDetected.addEventListener('change', () => {
       const f = getActiveFile();
@@ -1160,11 +1789,11 @@
       textareaRemarksJ.value = f.finalRemarksJ;
       kpiTotalGw.textContent = f.totalValStr || 'Not Found';
 
-      if (f.remarksRow >= 0 && f.grid[f.remarksRow]) {
-        f.grid[f.remarksRow][COL_J].v = f.finalRemarksJ;
-        f.grid[f.remarksRow][COL_J].w = f.finalRemarksJ;
+      if (f.remarksRow >= 0 && f.autoGrid[f.remarksRow]) {
+        f.autoGrid[f.remarksRow][COL_J].v = f.finalRemarksJ;
+        f.autoGrid[f.remarksRow][COL_J].w = f.finalRemarksJ;
       }
-      renderPaginatedPreview();
+      if (appState.previewTab === 'auto') renderPaginatedPreview();
     }
 
     inputTotalGw.addEventListener('input', rebuildRemarksFromControls);
@@ -1175,31 +1804,32 @@
       const f = getActiveFile();
       if (!f) return;
       f.finalRemarksJ = textareaRemarksJ.value;
-      if (f.remarksRow >= 0 && f.grid[f.remarksRow]) {
-        f.grid[f.remarksRow][COL_J].v = f.finalRemarksJ;
-        f.grid[f.remarksRow][COL_J].w = f.finalRemarksJ;
+      if (f.remarksRow >= 0 && f.autoGrid[f.remarksRow]) {
+        f.autoGrid[f.remarksRow][COL_J].v = f.finalRemarksJ;
+        f.autoGrid[f.remarksRow][COL_J].w = f.finalRemarksJ;
       }
-      renderPaginatedPreview();
+      if (appState.previewTab === 'auto') renderPaginatedPreview();
     });
 
     function renderPageBreaksSidebar() {
       const f = getActiveFile();
       if (!f) return;
-      f.pageBreaks.sort((a, b) => a - b);
-      kpiBreakCount.textContent = String(f.pageBreaks.length);
-      lblTotalPages.textContent = `${f.pageBreaks.length + 1} Page(s)`;
+      const modeState = getModeState(f);
+      modeState.pageBreaks.sort((a, b) => a - b);
+      kpiBreakCount.textContent = String(modeState.pageBreaks.length);
+      lblTotalPages.textContent = `${modeState.pageBreaks.length + 1} Page(s)`;
 
-      if (!f.pageBreaks.length) {
-        pageBreaksList.innerHTML = `<div class="text-[10px] text-slate-400 italic py-1">No page breaks set.</div>`;
+      if (!modeState.pageBreaks.length) {
+        pageBreaksList.innerHTML = `<div class="text-[10px] text-slate-400 italic py-1">No page breaks set on active tab.</div>`;
         return;
       }
 
-      pageBreaksList.innerHTML = f.pageBreaks.map((rowIdx, idx) => {
-        const previewSnippet = getRowPreviewSnippet(f, rowIdx);
+      pageBreaksList.innerHTML = modeState.pageBreaks.map((rowIdx, idx) => {
+        const previewSnippet = getRowPreviewSnippet(f, rowIdx, modeState.grid);
         return `
           <div class="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px]">
             <div class="min-w-0">
-              <span class="font-bold text-violet-700 mono-font">Page ${idx + 2} Starts @ Row ${rowIdx + 1}</span>
+              <span class="font-bold text-violet-700 mono-font">Page ${idx + 2} @ Row ${rowIdx + 1}</span>
               <div class="text-[10px] text-slate-400 truncate">${escapeHtml(previewSnippet)}</div>
             </div>
             <button type="button" data-remove-break="${rowIdx}" class="w-6 h-6 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center shrink-0 cursor-pointer" title="Remove Page Break">
@@ -1210,11 +1840,11 @@
       }).join('');
     }
 
-    function getRowPreviewSnippet(f, r) {
+    function getRowPreviewSnippet(f, r, grid) {
       const texts = [];
       for (let checkR = r; checkR <= Math.min(f.maxRow, r + 3); checkR++) {
         for (let c = 0; c <= f.maxCol; c++) {
-          const val = String(f.grid[checkR]?.[c]?.w || f.grid[checkR]?.[c]?.v || '').trim();
+          const val = String(grid[checkR]?.[c]?.w || grid[checkR]?.[c]?.v || '').trim();
           if (val) texts.push(val);
           if (texts.join(' ').length > 52) return texts.join(' ');
         }
@@ -1225,11 +1855,13 @@
     function togglePageBreakAtRow(rowIdx) {
       const f = getActiveFile();
       if (!f || rowIdx < 1 || rowIdx > f.maxRow) return;
-      const existingIdx = f.pageBreaks.indexOf(rowIdx);
+      if (appState.previewTab === 'original') pushOriginalUndoSnapshot(f);
+      const modeState = getModeState(f);
+      const existingIdx = modeState.pageBreaks.indexOf(rowIdx);
       if (existingIdx >= 0) {
-        f.pageBreaks.splice(existingIdx, 1);
+        modeState.pageBreaks.splice(existingIdx, 1);
       } else {
-        f.pageBreaks.push(rowIdx);
+        modeState.pageBreaks.push(rowIdx);
       }
       renderPageBreaksSidebar();
       renderPaginatedPreview();
@@ -1244,8 +1876,10 @@
         return;
       }
       const r0 = rowNum1Based - 1;
-      if (!f.pageBreaks.includes(r0)) {
-        f.pageBreaks.push(r0);
+      const modeState = getModeState(f);
+      if (!modeState.pageBreaks.includes(r0)) {
+        if (appState.previewTab === 'original') pushOriginalUndoSnapshot(f);
+        modeState.pageBreaks.push(r0);
         renderPageBreaksSidebar();
         renderPaginatedPreview();
       }
@@ -1265,9 +1899,10 @@
       f.padRemarks = Math.max(0, Number(inputPadRemarks.value) || 0);
       f.fontScalePct = Math.max(55, Math.min(120, Number(inputFontScale.value) || 82));
 
-      recalculateRowHeights(f);
+      recalculateRowHeightsForMode(f, 'auto');
+      recalculateRowHeightsForMode(f, 'original');
       renderPaginatedPreview();
-      statusText.textContent = 'Updated V27 row padding & font scale';
+      statusText.textContent = 'Updated row padding & font scale';
     });
 
     chkShowRowNumbers.addEventListener('change', () => {
@@ -1276,7 +1911,7 @@
     });
 
     // =========================================================================
-    // PREVIEW RENDERER (Shows Every Row Clearly Without Clipping Any Lines)
+    // PAGINATED PREVIEW & VISUAL EDITOR RENDERER
     // =========================================================================
     function buildMergeLookup(merges) {
       const masterMap = new Map();
@@ -1311,8 +1946,8 @@
       return `${width} ${line} #000000`;
     }
 
-    function getCellCssStyle(f, r, c, masterInfo) {
-      const cell = f.grid[r][c];
+    function getCellCssStyle(f, grid, r, c, masterInfo) {
+      const cell = grid[r][c];
       const s = cell.s || {};
       const styles = [];
       const fontScale = f.fontScalePct / 100;
@@ -1343,10 +1978,10 @@
       const endR = masterInfo ? masterInfo.endR : r;
       const endC = masterInfo ? masterInfo.endC : c;
 
-      const bTop = f.grid[r]?.[c]?.s?.border?.top;
-      const bBottom = f.grid[endR]?.[c]?.s?.border?.bottom;
-      const bLeft = f.grid[r]?.[c]?.s?.border?.left;
-      const bRight = f.grid[endC]?.[c]?.s?.border?.right;
+      const bTop = grid[r]?.[c]?.s?.border?.top;
+      const bBottom = grid[endR]?.[c]?.s?.border?.bottom;
+      const bLeft = grid[r]?.[c]?.s?.border?.left;
+      const bRight = grid[endC]?.[c]?.s?.border?.right;
 
       const cssTop = mapExcelBorderToCss(bTop);
       const cssBottom = mapExcelBorderToCss(bBottom);
@@ -1361,13 +1996,9 @@
       return styles.join(';');
     }
 
-    function renderPaginatedPreview() {
-      const f = getActiveFile();
-      if (!f) return;
-
-      const { masterMap, coveredSet } = buildMergeLookup(f.merges);
-
-      const sortedBreaks = [...new Set(f.pageBreaks)].filter(r => r > 0 && r <= f.maxRow).sort((a, b) => a - b);
+    function getPageRangesForMode(f, mode = appState.previewTab) {
+      const modeState = getModeState(f, mode);
+      const sortedBreaks = [...new Set(modeState.pageBreaks)].filter(r => r > 0 && r <= f.maxRow).sort((a, b) => a - b);
       const pageRanges = [];
       let startR = 0;
       for (const br of sortedBreaks) {
@@ -1378,6 +2009,24 @@
       }
       if (startR <= f.maxRow) {
         pageRanges.push({ start: startR, end: f.maxRow });
+      }
+      return pageRanges;
+    }
+
+    function renderPaginatedPreview() {
+      const f = getActiveFile();
+      if (!f) return;
+
+      const isOrig = appState.previewTab === 'original';
+      const allowCellDrag = isOrig && appState.originalTool === 'edit';
+      const modeState = getModeState(f);
+      const grid = modeState.grid;
+      const rowHeights = modeState.rowHeights;
+      const { masterMap, coveredSet } = buildMergeLookup(f.merges);
+      const pageRanges = getPageRangesForMode(f);
+
+      if (isOrig) {
+        originalEditCounter.textContent = `${f.originalTextBoxes.length} Text Box${f.originalTextBoxes.length === 1 ? '' : 'es'}`;
       }
 
       const totalColWeight = f.colWidthsWch.reduce((acc, w) => acc + w, 0) || 1;
@@ -1391,17 +2040,17 @@
         for (let r = pr.start; r <= pr.end; r++) {
           let rowHasContent = false;
           for (let c = 0; c <= f.maxCol; c++) {
-            const val = String(f.grid[r]?.[c]?.w || f.grid[r]?.[c]?.v || '').trim();
+            const val = String(grid[r]?.[c]?.w || grid[r]?.[c]?.v || '').trim();
             if (val !== '') { rowHasContent = true; break; }
           }
           const hPt = rowHasContent
-            ? Math.max(12, f.rowHeights[r] || 14).toFixed(1)
+            ? Math.max(12, rowHeights[r] || 14).toFixed(1)
             : Math.min(8, Math.max(2.5, (f.baseRowHeights[r] || 6) * 0.5)).toFixed(1);
 
           const cellsHtml = [];
 
           if (appState.showRowGutter) {
-            const isBreakRow = f.pageBreaks.includes(r);
+            const isBreakRow = modeState.pageBreaks.includes(r);
             cellsHtml.push(
               `<td data-toggle-break="${r}" class="cursor-pointer text-center mono-font text-[8px] select-none ${
                 isBreakRow ? 'bg-violet-600 text-white font-bold' : 'bg-slate-100 text-slate-400 hover:bg-violet-100 hover:text-violet-700'
@@ -1418,31 +2067,72 @@
             const colspanAttr = masterInfo && masterInfo.colspan > 1 ? ` colspan="${masterInfo.colspan}"` : '';
             const rowspanAttr = effectiveRowspan > 1 ? ` rowspan="${effectiveRowspan}"` : '';
 
-            const displayVal = f.grid[r][c].w !== '' ? f.grid[r][c].w : f.grid[r][c].v;
-            const cellStyle = getCellCssStyle(f, r, c, masterInfo);
+            const displayVal = grid[r][c].w !== '' ? grid[r][c].w : grid[r][c].v;
+            const cellStyle = getCellCssStyle(f, grid, r, c, masterInfo);
+            const isMarqueeSel = isOrig && appState.selectedCellKeys.has(key);
+            const classes = [
+              isOrig ? 'orig-editable-cell' : 'cursor-cell',
+              isMarqueeSel ? 'cell-marquee-selected' : ''
+            ].filter(Boolean).join(' ');
+            const dragAttr = allowCellDrag ? ' draggable="true"' : '';
 
             cellsHtml.push(
-              `<td data-cell-r="${r}" data-cell-c="${c}"${colspanAttr}${rowspanAttr} style="${cellStyle}" class="cursor-cell">${escapeHtml(displayVal)}</td>`
+              `<td data-cell-r="${r}" data-cell-c="${c}"${colspanAttr}${rowspanAttr}${dragAttr} style="${cellStyle}" class="${classes}">${escapeHtml(displayVal)}</td>`
             );
           }
 
           rowsHtml.push(`<tr style="height:${hPt}pt;">${cellsHtml.join('')}</tr>`);
         }
 
+        const pageBoxes = isOrig ? f.originalTextBoxes.filter(tb => tb.pageIndex === pageIdx) : [];
+        const boxesHtml = pageBoxes.map(tb => {
+          const isSel = appState.selectedTextBoxId === tb.id || appState.selectedBoxIds.has(tb.id);
+          const borderCss = tb.border ? '1px solid #000000' : 'none';
+          const bgCss = tb.bgWhite ? '#ffffff' : 'transparent';
+          const weightCss = tb.bold ? '700' : '400';
+          return `
+            <div
+              data-tb-id="${tb.id}"
+              class="floating-textbox ${isSel ? 'is-selected' : ''}"
+              style="left:${tb.xMm}mm; top:${tb.yMm}mm; width:${tb.widthMm}mm; font-size:${tb.fontSizePt}pt; color:${tb.color}; font-weight:${weightCss}; border:${borderCss}; background:${bgCss}; font-family:'Arial', sans-serif;"
+            >
+              <div class="floating-textbox-controls no-pdf-export">
+                <button type="button" data-tb-edit="${tb.id}" class="hover:text-amber-300 cursor-pointer px-1" title="Edit Text Box">
+                  <i class="fa-solid fa-pen"></i>
+                </button>
+                <button type="button" data-tb-del="${tb.id}" class="hover:text-rose-400 cursor-pointer px-1" title="Delete Text Box">
+                  <i class="fa-solid fa-trash-can"></i>
+                </button>
+              </div>
+              <div class="tb-body">${escapeHtml(tb.text)}</div>
+              <div data-tb-resize="${tb.id}" class="textbox-resize-handle no-pdf-export" title="Drag to resize width"></div>
+            </div>
+          `;
+        }).join('');
+
+        const modeBadge = isOrig
+          ? '<span class="bg-indigo-600 text-white px-2 py-0.5 rounded text-[10px]">ORIGINAL</span>'
+          : '<span class="bg-blue-600 text-white px-2 py-0.5 rounded text-[10px]">AUTO</span>';
+
         return `
           <div class="flex flex-col items-center gap-1.5">
             <div class="w-full flex items-center justify-between text-[11px] font-bold text-slate-300 px-1">
               <span class="mono-font flex items-center gap-2">
-                <span class="bg-blue-600 text-white px-2 py-0.5 rounded text-[10px]">PAGE ${pageIdx + 1} OF ${pageRanges.length}</span>
-                <span class="text-slate-400">Excel Rows ${pr.start + 1} – ${pr.end + 1}</span>
+                ${modeBadge}
+                <span>PAGE ${pageIdx + 1} OF ${pageRanges.length}</span>
+                <span class="text-slate-400">Rows ${pr.start + 1} – ${pr.end + 1}</span>
               </span>
-              ${pageIdx > 0 ? `<button type="button" data-remove-break="${pr.start}" class="text-[10px] text-rose-400 hover:text-rose-300 cursor-pointer"><i class="fa-solid fa-xmark mr-1"></i>Merge with Previous Page</button>` : ''}
+              <div class="flex items-center gap-3">
+                ${isOrig ? `<button type="button" data-add-box-page="${pageIdx}" class="text-[10px] text-emerald-400 hover:text-emerald-300 cursor-pointer"><i class="fa-solid fa-square-plus mr-1"></i>+ Text Box Here</button>` : ''}
+                ${pageIdx > 0 ? `<button type="button" data-remove-break="${pr.start}" class="text-[10px] text-rose-400 hover:text-rose-300 cursor-pointer"><i class="fa-solid fa-xmark mr-1"></i>Merge Page</button>` : ''}
+              </div>
             </div>
-            <div class="a4-page-sheet" data-preview-page="${pageIdx + 1}">
+            <div class="a4-page-sheet" data-preview-page="${pageIdx + 1}" data-page-index="${pageIdx}">
               <table class="pl-grid-table">
                 ${colGroupHtml}
                 <tbody>${rowsHtml.join('')}</tbody>
               </table>
+              ${boxesHtml}
             </div>
           </div>
         `;
@@ -1450,13 +2140,470 @@
 
       previewViewport.innerHTML = `<div id="previewScaleWrapper" class="flex flex-col items-center gap-6 origin-top transition-transform duration-150">${pagesHtml}</div>`;
       applyPreviewZoom(appState.zoomLevel);
+      updateBulkSelectionUI();
     }
 
     // =========================================================================
-    // PREVIEW INTERACTIONS: ZOOM, PAN, DIRECT CELL EDITING & ROW BREAK TOGGLE
+    // INLINE DIRECT TYPING ON DOUBLE-CLICK (ORIGINAL MODE)
+    // =========================================================================
+    function startInlineCellEdit(td, r, c) {
+      const f = getActiveFile();
+      if (!f || appState.isInlineEditing) return;
+
+      appState.isInlineEditing = true;
+      const grid = f.originalEditableGrid;
+      const origVal = grid[r][c].w !== '' ? grid[r][c].w : grid[r][c].v;
+      const origText = origVal === undefined || origVal === null ? '' : String(origVal);
+
+      td.draggable = false;
+      td.innerHTML = '';
+      const ta = document.createElement('textarea');
+      ta.className = 'inline-cell-textarea';
+      ta.value = origText;
+      ta.rows = Math.max(1, origText.split(/\r?\n/).length);
+      td.appendChild(ta);
+      ta.focus();
+      ta.select();
+
+      let committed = false;
+      const commitInline = (save) => {
+        if (committed) return;
+        committed = true;
+        appState.isInlineEditing = false;
+
+        if (save && ta.value !== origText) {
+          pushOriginalUndoSnapshot(f);
+          grid[r][c].v = ta.value;
+          grid[r][c].w = ta.value;
+          recalculateRowHeightsForMode(f, 'original');
+          statusText.textContent = `Edited ${indexToCol(c)}${r + 1}`;
+        }
+        renderPaginatedPreview();
+      };
+
+      ta.addEventListener('keydown', (ev) => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          ev.preventDefault();
+          commitInline(true);
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          commitInline(false);
+        }
+      });
+
+      ta.addEventListener('blur', () => commitInline(true));
+      ta.addEventListener('mousedown', (ev) => ev.stopPropagation());
+      ta.addEventListener('click', (ev) => ev.stopPropagation());
+    }
+
+    // =========================================================================
+    // DRAG-AND-DROP CELL REPOSITIONING (IN ORIGINAL EDIT/DRAG MODE)
+    // =========================================================================
+    let draggedCellCoord = null;
+
+    previewViewport.addEventListener('dragstart', (e) => {
+      if (appState.previewTab !== 'original' || appState.originalTool !== 'edit' || appState.isInlineEditing) {
+        e.preventDefault();
+        return;
+      }
+      const td = e.target.closest('td[data-cell-r]');
+      if (!td) return;
+      draggedCellCoord = {
+        r: Number(td.dataset.cellR),
+        c: Number(td.dataset.cellC)
+      };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', `${draggedCellCoord.r},${draggedCellCoord.c}`);
+      td.style.opacity = '0.45';
+    });
+
+    previewViewport.addEventListener('dragend', (e) => {
+      const td = e.target.closest('td[data-cell-r]');
+      if (td) td.style.opacity = '';
+      previewViewport.querySelectorAll('.orig-cell-drag-over').forEach(el => el.classList.remove('orig-cell-drag-over'));
+      draggedCellCoord = null;
+    });
+
+    previewViewport.addEventListener('dragover', (e) => {
+      if (appState.previewTab !== 'original' || !draggedCellCoord) return;
+      const td = e.target.closest('td[data-cell-r]');
+      if (!td) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      previewViewport.querySelectorAll('.orig-cell-drag-over').forEach(el => el.classList.remove('orig-cell-drag-over'));
+      td.classList.add('orig-cell-drag-over');
+    });
+
+    previewViewport.addEventListener('drop', (e) => {
+      if (appState.previewTab !== 'original' || !draggedCellCoord) return;
+      const td = e.target.closest('td[data-cell-r]');
+      if (!td) return;
+      e.preventDefault();
+      td.classList.remove('orig-cell-drag-over');
+
+      const targetR = Number(td.dataset.cellR);
+      const targetC = Number(td.dataset.cellC);
+      const srcR = draggedCellCoord.r;
+      const srcC = draggedCellCoord.c;
+      draggedCellCoord = null;
+
+      if (srcR === targetR && srcC === targetC) return;
+
+      const f = getActiveFile();
+      if (!f) return;
+      pushOriginalUndoSnapshot(f);
+
+      const grid = f.originalEditableGrid;
+      const srcCell = grid[srcR][srcC];
+      const dstCell = grid[targetR][targetC];
+
+      dstCell.v = srcCell.v;
+      dstCell.w = srcCell.w;
+      dstCell.t = srcCell.t;
+      srcCell.v = '';
+      srcCell.w = '';
+      statusText.textContent = `Moved ${indexToCol(srcC)}${srcR + 1} → ${indexToCol(targetC)}${targetR + 1}`;
+
+      recalculateRowHeightsForMode(f, 'original');
+      renderPaginatedPreview();
+    });
+
+    // =========================================================================
+    // FLOATING TEXT BOXES: ADD, DRAG POSITION, RESIZE, EDIT & DELETE
+    // =========================================================================
+    let activeBoxDrag = null;
+
+    previewViewport.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || appState.isInlineEditing) return;
+
+      // 1. Marquee Box Select (when Box Select tool active OR Shift key held in Original mode)
+      if (
+        appState.previewTab === 'original' &&
+        (appState.originalTool === 'box-select' || e.shiftKey) &&
+        !e.target.closest('.floating-textbox-controls') &&
+        !e.target.closest('[data-tb-resize]')
+      ) {
+        e.preventDefault();
+        marqueeDrag = {
+          startX: e.clientX,
+          startY: e.clientY,
+          additive: e.ctrlKey || e.metaKey
+        };
+        if (!marqueeDrag.additive) {
+          clearMarqueeSelection();
+        }
+        marqueeSelectionRect.style.left = `${e.clientX}px`;
+        marqueeSelectionRect.style.top = `${e.clientY}px`;
+        marqueeSelectionRect.style.width = '0px';
+        marqueeSelectionRect.style.height = '0px';
+        marqueeSelectionRect.style.display = 'block';
+        return;
+      }
+
+      // 2. Handle Text Box Resize
+      const resizeHandle = e.target.closest('[data-tb-resize]');
+      if (resizeHandle) {
+        e.stopPropagation();
+        e.preventDefault();
+        const tbId = resizeHandle.dataset.tbResize;
+        const f = getActiveFile();
+        const tb = f?.originalTextBoxes.find(item => item.id === tbId);
+        const sheet = resizeHandle.closest('.a4-page-sheet');
+        if (!tb || !sheet) return;
+        pushOriginalUndoSnapshot(f);
+        appState.selectedTextBoxId = tbId;
+        activeBoxDrag = {
+          id: tbId,
+          mode: 'resize',
+          startX: e.clientX,
+          startY: e.clientY,
+          origWMm: tb.widthMm,
+          sheetRect: sheet.getBoundingClientRect()
+        };
+        return;
+      }
+
+      // 3. Handle Text Box Move
+      const boxEl = e.target.closest('.floating-textbox');
+      if (boxEl && !e.target.closest('.floating-textbox-controls')) {
+        e.stopPropagation();
+        e.preventDefault();
+        const tbId = boxEl.dataset.tbId;
+        const f = getActiveFile();
+        const tb = f?.originalTextBoxes.find(item => item.id === tbId);
+        const sheet = boxEl.closest('.a4-page-sheet');
+        if (!tb || !sheet) return;
+
+        if (appState.originalTool === 'eraser') {
+          pushOriginalUndoSnapshot(f);
+          f.originalTextBoxes = f.originalTextBoxes.filter(item => item.id !== tbId);
+          renderPaginatedPreview();
+          statusText.textContent = 'Erased custom text box';
+          return;
+        }
+
+        pushOriginalUndoSnapshot(f);
+        appState.selectedTextBoxId = tbId;
+        previewViewport.querySelectorAll('.floating-textbox').forEach(el => el.classList.remove('is-selected'));
+        boxEl.classList.add('is-selected');
+        activeBoxDrag = {
+          id: tbId,
+          mode: 'move',
+          startX: e.clientX,
+          startY: e.clientY,
+          origXMm: tb.xMm,
+          origYMm: tb.yMm,
+          sheetRect: sheet.getBoundingClientRect()
+        };
+        return;
+      }
+
+      // 4. Canvas Panning when clicking empty dark background outside cells
+      if (!e.target.closest('td')) {
+        isPanning = true;
+        panStart = {
+          x: e.clientX,
+          y: e.clientY,
+          scrollLeft: previewViewport.scrollLeft,
+          scrollTop: previewViewport.scrollTop
+        };
+        previewViewport.classList.add('is-panning');
+      }
+    });
+
+    let isPanning = false;
+    let panStart = { x: 0, y: 0, scrollLeft: 0, scrollTop: 0 };
+
+    window.addEventListener('mousemove', (e) => {
+      // Marquee Drag Update
+      if (marqueeDrag) {
+        const left = Math.min(marqueeDrag.startX, e.clientX);
+        const top = Math.min(marqueeDrag.startY, e.clientY);
+        const width = Math.abs(e.clientX - marqueeDrag.startX);
+        const height = Math.abs(e.clientY - marqueeDrag.startY);
+
+        marqueeSelectionRect.style.left = `${left}px`;
+        marqueeSelectionRect.style.top = `${top}px`;
+        marqueeSelectionRect.style.width = `${width}px`;
+        marqueeSelectionRect.style.height = `${height}px`;
+
+        const selRect = { left, top, right: left + width, bottom: top + height };
+        if (!marqueeDrag.additive) {
+          appState.selectedCellKeys.clear();
+          appState.selectedBoxIds.clear();
+        }
+
+        previewViewport.querySelectorAll('td[data-cell-r]').forEach(td => {
+          const r = td.dataset.cellR;
+          const c = td.dataset.cellC;
+          const key = `${r},${c}`;
+          const cellRect = td.getBoundingClientRect();
+          const hit = rectsIntersect(selRect, cellRect);
+          if (hit) {
+            appState.selectedCellKeys.add(key);
+            td.classList.add('cell-marquee-selected');
+          } else if (!marqueeDrag.additive) {
+            td.classList.remove('cell-marquee-selected');
+          }
+        });
+
+        previewViewport.querySelectorAll('.floating-textbox[data-tb-id]').forEach(boxEl => {
+          const tbId = boxEl.dataset.tbId;
+          const boxRect = boxEl.getBoundingClientRect();
+          const hit = rectsIntersect(selRect, boxRect);
+          if (hit) {
+            appState.selectedBoxIds.add(tbId);
+            boxEl.classList.add('tb-marquee-selected');
+          } else if (!marqueeDrag.additive) {
+            boxEl.classList.remove('tb-marquee-selected');
+          }
+        });
+
+        updateBulkSelectionUI();
+        return;
+      }
+
+      // Floating Text Box Drag/Resize
+      if (activeBoxDrag) {
+        const f = getActiveFile();
+        const tb = f?.originalTextBoxes.find(item => item.id === activeBoxDrag.id);
+        if (!tb) return;
+
+        const pxPerMmX = activeBoxDrag.sheetRect.width / 210;
+        const pxPerMmY = activeBoxDrag.sheetRect.height / 297;
+
+        if (activeBoxDrag.mode === 'move') {
+          const dxMm = (e.clientX - activeBoxDrag.startX) / pxPerMmX;
+          const dyMm = (e.clientY - activeBoxDrag.startY) / pxPerMmY;
+          tb.xMm = Math.max(0, Math.min(205 - tb.widthMm, Math.round((activeBoxDrag.origXMm + dxMm) * 10) / 10));
+          tb.yMm = Math.max(0, Math.min(290, Math.round((activeBoxDrag.origYMm + dyMm) * 10) / 10));
+          const boxEl = previewViewport.querySelector(`.floating-textbox[data-tb-id="${tb.id}"]`);
+          if (boxEl) {
+            boxEl.style.left = `${tb.xMm}mm`;
+            boxEl.style.top = `${tb.yMm}mm`;
+          }
+        } else if (activeBoxDrag.mode === 'resize') {
+          const dxMm = (e.clientX - activeBoxDrag.startX) / pxPerMmX;
+          tb.widthMm = Math.max(18, Math.min(200 - tb.xMm, Math.round((activeBoxDrag.origWMm + dxMm) * 10) / 10));
+          const boxEl = previewViewport.querySelector(`.floating-textbox[data-tb-id="${tb.id}"]`);
+          if (boxEl) {
+            boxEl.style.width = `${tb.widthMm}mm`;
+          }
+        }
+        return;
+      }
+
+      // Viewport Panning
+      if (isPanning) {
+        previewViewport.scrollLeft = panStart.scrollLeft - (e.clientX - panStart.x);
+        previewViewport.scrollTop = panStart.scrollTop - (e.clientY - panStart.y);
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (marqueeDrag) {
+        marqueeSelectionRect.style.display = 'none';
+        marqueeDrag = null;
+        updateBulkSelectionUI();
+      }
+      if (activeBoxDrag) {
+        activeBoxDrag = null;
+      }
+      if (isPanning) {
+        isPanning = false;
+        previewViewport.classList.remove('is-panning');
+      }
+    });
+
+    previewViewport.addEventListener('dblclick', (e) => {
+      const boxEl = e.target.closest('.floating-textbox');
+      if (boxEl) {
+        openTextBoxModal(boxEl.dataset.tbId, 0);
+        return;
+      }
+
+      if (appState.previewTab === 'original') {
+        const td = e.target.closest('td[data-cell-r]');
+        if (td) {
+          startInlineCellEdit(td, Number(td.dataset.cellR), Number(td.dataset.cellC));
+        }
+      }
+    });
+
+    function openTextBoxModal(editId = null, defaultPageIdx = 0) {
+      const f = getActiveFile();
+      if (!f) return;
+
+      const pageRanges = getPageRangesForMode(f, 'original');
+      tbPageSelect.innerHTML = pageRanges.map((_, idx) =>
+        `<option value="${idx}">Page ${idx + 1}</option>`
+      ).join('');
+
+      appState.editingTextBoxId = editId;
+      if (editId) {
+        const existing = f.originalTextBoxes.find(tb => tb.id === editId);
+        if (!existing) return;
+        textBoxModalTitle.textContent = 'Edit Custom Text Box';
+        tbTextInput.value = existing.text;
+        tbPageSelect.value = String(existing.pageIndex);
+        tbFontSizeInput.value = String(existing.fontSizePt);
+        tbColorInput.value = existing.color;
+        tbBoldCheck.checked = existing.bold;
+        tbBorderCheck.checked = existing.border;
+        tbBgWhiteCheck.checked = existing.bgWhite;
+        btnDeleteTextBoxModal.classList.remove('hidden');
+      } else {
+        textBoxModalTitle.textContent = 'Add Custom Text Box';
+        tbTextInput.value = '';
+        tbPageSelect.value = String(Math.min(defaultPageIdx, pageRanges.length - 1));
+        tbFontSizeInput.value = '10';
+        tbColorInput.value = '#000000';
+        tbBoldCheck.checked = true;
+        tbBorderCheck.checked = false;
+        tbBgWhiteCheck.checked = true;
+        btnDeleteTextBoxModal.classList.add('hidden');
+      }
+
+      textBoxModal.classList.remove('hidden');
+      tbTextInput.focus();
+    }
+
+    function closeTextBoxModal() {
+      textBoxModal.classList.add('hidden');
+      appState.editingTextBoxId = null;
+    }
+
+    btnAddTextBox.addEventListener('click', () => openTextBoxModal(null, 0));
+    btnCloseTextBoxModal.addEventListener('click', closeTextBoxModal);
+    btnCancelTextBoxModal.addEventListener('click', closeTextBoxModal);
+
+    btnSaveTextBoxModal.addEventListener('click', () => {
+      const f = getActiveFile();
+      if (!f) return;
+      const textVal = tbTextInput.value.trim();
+      if (!textVal) {
+        alert('Please enter text for the text box.');
+        return;
+      }
+
+      pushOriginalUndoSnapshot(f);
+      const pageIdx = Number(tbPageSelect.value) || 0;
+      const fontSizePt = Math.max(6, Math.min(48, Number(tbFontSizeInput.value) || 10));
+      const color = tbColorInput.value || '#000000';
+      const bold = tbBoldCheck.checked;
+      const border = tbBorderCheck.checked;
+      const bgWhite = tbBgWhiteCheck.checked;
+
+      if (appState.editingTextBoxId) {
+        const existing = f.originalTextBoxes.find(tb => tb.id === appState.editingTextBoxId);
+        if (existing) {
+          existing.text = tbTextInput.value;
+          existing.pageIndex = pageIdx;
+          existing.fontSizePt = fontSizePt;
+          existing.color = color;
+          existing.bold = bold;
+          existing.border = border;
+          existing.bgWhite = bgWhite;
+        }
+      } else {
+        const newId = 'tb-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        f.originalTextBoxes.push({
+          id: newId,
+          pageIndex: pageIdx,
+          xMm: 22,
+          yMm: 35,
+          widthMm: 65,
+          text: tbTextInput.value,
+          fontSizePt,
+          color,
+          bold,
+          border,
+          bgWhite
+        });
+        appState.selectedTextBoxId = newId;
+      }
+
+      closeTextBoxModal();
+      renderPaginatedPreview();
+      statusText.textContent = 'Saved custom text box (drag on page to position)';
+    });
+
+    btnDeleteTextBoxModal.addEventListener('click', () => {
+      const f = getActiveFile();
+      if (!f || !appState.editingTextBoxId) return;
+      pushOriginalUndoSnapshot(f);
+      f.originalTextBoxes = f.originalTextBoxes.filter(tb => tb.id !== appState.editingTextBoxId);
+      closeTextBoxModal();
+      renderPaginatedPreview();
+      statusText.textContent = 'Deleted custom text box';
+    });
+
+    // =========================================================================
+    // ZOOM & SINGLE-CLICK CELL HANDLERS
     // =========================================================================
     function applyPreviewZoom(newZoom) {
-      appState.zoomLevel = Math.max(0.45, Math.min(1.5, Math.round(newZoom * 100) / 100));
+      appState.zoomLevel = Math.max(0.45, Math.min(1.6, Math.round(newZoom * 100) / 100));
       zoomLabel.textContent = `${Math.round(appState.zoomLevel * 100)}%`;
       const wrapper = document.getElementById('previewScaleWrapper');
       if (wrapper) {
@@ -1467,38 +2614,34 @@
 
     zoomOutBtn.addEventListener('click', () => applyPreviewZoom(appState.zoomLevel - 0.1));
     zoomInBtn.addEventListener('click', () => applyPreviewZoom(appState.zoomLevel + 0.1));
-    zoomFitBtn.addEventListener('click', () => applyPreviewZoom(0.90));
-
-    let isPanning = false;
-    let panStart = { x: 0, y: 0, scrollLeft: 0, scrollTop: 0 };
-
-    previewViewport.addEventListener('mousedown', (e) => {
-      if (e.button !== 0 || e.target.closest('td')) return;
-      isPanning = true;
-      panStart = {
-        x: e.clientX,
-        y: e.clientY,
-        scrollLeft: previewViewport.scrollLeft,
-        scrollTop: previewViewport.scrollTop
-      };
-      previewViewport.classList.add('is-panning');
-    });
-
-    window.addEventListener('mousemove', (e) => {
-      if (!isPanning) return;
-      previewViewport.scrollLeft = panStart.scrollLeft - (e.clientX - panStart.x);
-      previewViewport.scrollTop = panStart.scrollTop - (e.clientY - panStart.y);
-    });
-
-    window.addEventListener('mouseup', () => {
-      if (!isPanning) return;
-      isPanning = false;
-      previewViewport.classList.remove('is-panning');
-    });
+    zoomFitBtn.addEventListener('click', () => applyPreviewZoom(0.95));
 
     previewViewport.addEventListener('click', (e) => {
       const f = getActiveFile();
-      if (!f) return;
+      if (!f || appState.isInlineEditing) return;
+
+      const tbEditBtn = e.target.closest('[data-tb-edit]');
+      if (tbEditBtn) {
+        e.stopPropagation();
+        openTextBoxModal(tbEditBtn.dataset.tbEdit, 0);
+        return;
+      }
+
+      const tbDelBtn = e.target.closest('[data-tb-del]');
+      if (tbDelBtn) {
+        e.stopPropagation();
+        pushOriginalUndoSnapshot(f);
+        f.originalTextBoxes = f.originalTextBoxes.filter(tb => tb.id !== tbDelBtn.dataset.tbDel);
+        renderPaginatedPreview();
+        statusText.textContent = 'Deleted custom text box';
+        return;
+      }
+
+      const addBoxPageBtn = e.target.closest('[data-add-box-page]');
+      if (addBoxPageBtn) {
+        openTextBoxModal(null, Number(addBoxPageBtn.dataset.addBoxPage));
+        return;
+      }
 
       const breakCell = e.target.closest('[data-toggle-break]');
       if (breakCell) {
@@ -1512,21 +2655,55 @@
         return;
       }
 
-      const td = e.target.closest('[data-cell-r]');
+      const td = e.target.closest('td[data-cell-r]');
       if (td) {
         const r = Number(td.dataset.cellR);
         const c = Number(td.dataset.cellC);
+
+        // Quick Eraser Tool: instant single-click delete
+        if (appState.previewTab === 'original' && appState.originalTool === 'eraser') {
+          pushOriginalUndoSnapshot(f);
+          clearCellOrMergeInGrid(f, f.originalEditableGrid, r, c);
+          recalculateRowHeightsForMode(f, 'original');
+          renderPaginatedPreview();
+          statusText.textContent = `Erased ${indexToCol(c)}${r + 1}`;
+          return;
+        }
+
+        // Ignore modal popup if user was finishing a box-select drag
+        if (appState.previewTab === 'original' && appState.originalTool === 'box-select') {
+          return;
+        }
+
         openCellEditModal(r, c);
       }
     });
 
+    function clearCellOrMergeInGrid(f, grid, r, c) {
+      const m = f.merges.find(mg => r >= mg.s.r && r <= mg.e.r && c >= mg.s.c && c <= mg.e.c);
+      if (m) {
+        for (let rr = m.s.r; rr <= m.e.r; rr++) {
+          for (let cc = m.s.c; cc <= m.e.c; cc++) {
+            if (grid[rr]?.[cc]) {
+              grid[rr][cc].v = '';
+              grid[rr][cc].w = '';
+            }
+          }
+        }
+      } else if (grid[r]?.[c]) {
+        grid[r][c].v = '';
+        grid[r][c].w = '';
+      }
+    }
+
     function openCellEditModal(r, c) {
       const f = getActiveFile();
       if (!f) return;
+      const modeState = getModeState(f);
       appState.editingTarget = { r, c };
       const colLetter = indexToCol(c);
-      modalCellCoord.textContent = `${colLetter}${r + 1} (Row ${r + 1})`;
-      const currentVal = f.grid[r][c].w !== '' ? f.grid[r][c].w : f.grid[r][c].v;
+      modalCellCoord.textContent = `${colLetter}${r + 1} (${appState.previewTab === 'original' ? 'Original' : 'Auto'})`;
+      const currentVal = modeState.grid[r][c].w !== '' ? modeState.grid[r][c].w : modeState.grid[r][c].v;
       modalCellInput.value = currentVal === undefined || currentVal === null ? '' : String(currentVal);
       cellEditModal.classList.remove('hidden');
       modalCellInput.focus();
@@ -1545,18 +2722,56 @@
       const target = appState.editingTarget;
       if (!f || !target) return;
 
+      if (appState.previewTab === 'original') pushOriginalUndoSnapshot(f);
+      const modeState = getModeState(f);
       const newVal = modalCellInput.value;
-      f.grid[target.r][target.c].v = newVal;
-      f.grid[target.r][target.c].w = newVal;
+      modeState.grid[target.r][target.c].v = newVal;
+      modeState.grid[target.r][target.c].w = newVal;
 
-      if (target.r === f.remarksRow && target.c === COL_J) {
+      if (appState.previewTab === 'auto' && target.r === f.remarksRow && target.c === COL_J) {
         f.finalRemarksJ = newVal;
         textareaRemarksJ.value = newVal;
       }
 
+      recalculateRowHeightsForMode(f, appState.previewTab);
       closeCellEditModal();
       renderPaginatedPreview();
-      statusText.textContent = `Updated cell ${indexToCol(target.c)}${target.r + 1}`;
+      statusText.textContent = `Updated ${indexToCol(target.c)}${target.r + 1}`;
+    });
+
+    btnDeleteCellItem.addEventListener('click', () => {
+      const f = getActiveFile();
+      const target = appState.editingTarget;
+      if (!f || !target) return;
+
+      if (appState.previewTab === 'original') pushOriginalUndoSnapshot(f);
+      const modeState = getModeState(f);
+      clearCellOrMergeInGrid(f, modeState.grid, target.r, target.c);
+
+      recalculateRowHeightsForMode(f, appState.previewTab);
+      closeCellEditModal();
+      renderPaginatedPreview();
+      statusText.textContent = `Deleted item at ${indexToCol(target.c)}${target.r + 1}`;
+    });
+
+    btnDeleteRowItem.addEventListener('click', () => {
+      const f = getActiveFile();
+      const target = appState.editingTarget;
+      if (!f || !target) return;
+
+      if (appState.previewTab === 'original') pushOriginalUndoSnapshot(f);
+      const modeState = getModeState(f);
+      for (let cc = 0; cc <= f.maxCol; cc++) {
+        if (modeState.grid[target.r]?.[cc]) {
+          modeState.grid[target.r][cc].v = '';
+          modeState.grid[target.r][cc].w = '';
+        }
+      }
+
+      recalculateRowHeightsForMode(f, appState.previewTab);
+      closeCellEditModal();
+      renderPaginatedPreview();
+      statusText.textContent = `Cleared entire Row ${target.r + 1}`;
     });
 
     btnInsertBreakHere.addEventListener('click', () => {
@@ -1568,12 +2783,14 @@
     });
 
     // =========================================================================
-    // EXPORT TO EXCEL (.xlsx WITH EXACT WIDTHS/STYLES) & FULL-ROW-VISIBLE PDF
+    // EXPORT TO EXCEL (.xlsx) & PDF BASED ON CURRENTLY SELECTED TAB
     // =========================================================================
-    function buildExportableXlsxWorkbook(fileObj) {
+    function buildExportableXlsxWorkbook(fileObj, mode = appState.previewTab) {
       const wb = XLSX.utils.book_new();
       const ws = {};
-      const { grid, maxRow, maxCol, merges, colWidthsWch, rowHeights, pageBreaks } = fileObj;
+      const modeState = getModeState(fileObj, mode);
+      const { maxRow, maxCol, merges, colWidthsWch } = fileObj;
+      const { grid, rowHeights, pageBreaks } = modeState;
 
       for (let r = 0; r <= maxRow; r++) {
         for (let c = 0; c <= maxCol; c++) {
@@ -1600,7 +2817,6 @@
         e: { r: m.e.r, c: m.e.c }
       }));
 
-      // Use wch (character width) so Excel columns retain natural width instead of shrinking
       ws['!cols'] = colWidthsWch.map(wch => ({ wch }));
       ws['!rows'] = rowHeights.map(hpt => ({ hpt }));
       ws['!rowBreaks'] = [...new Set(pageBreaks)].sort((a, b) => a - b);
@@ -1615,13 +2831,14 @@
       return wb;
     }
 
-    async function generateAndDownloadPdfForActiveFile(f) {
+    async function generateAndDownloadPdfForActiveFile(f, mode = appState.previewTab) {
       const sheets = Array.from(previewViewport.querySelectorAll('.a4-page-sheet'));
       if (!sheets.length) return;
 
       const wrapper = document.getElementById('previewScaleWrapper');
       const prevWrapperTransform = wrapper ? wrapper.style.transform : '';
       if (wrapper) wrapper.style.transform = 'scale(1)';
+      previewViewport.classList.add('pdf-capturing');
 
       const { jsPDF } = window.jspdf;
       const pdf = new jsPDF({
@@ -1635,47 +2852,52 @@
       const pageHeightMm = 297;
       let isFirstPdfPage = true;
 
-      for (let i = 0; i < sheets.length; i++) {
-        statusText.textContent = `Rendering PDF page ${i + 1} of ${sheets.length}...`;
-        const canvas = await html2canvas(sheets[i], {
-          scale: 2.2,
-          useCORS: true,
-          backgroundColor: '#ffffff',
-          logging: false,
-          windowWidth: sheets[i].scrollWidth,
-          windowHeight: sheets[i].scrollHeight
-        });
+      try {
+        for (let i = 0; i < sheets.length; i++) {
+          statusText.textContent = `Rendering ${mode === 'original' ? 'Original' : 'Auto'} PDF page ${i + 1} of ${sheets.length}...`;
+          const canvas = await html2canvas(sheets[i], {
+            scale: 2.2,
+            useCORS: true,
+            backgroundColor: '#ffffff',
+            logging: false,
+            windowWidth: sheets[i].scrollWidth,
+            windowHeight: sheets[i].scrollHeight
+          });
 
-        const imgWidthMm = pageWidthMm;
-        const imgHeightMm = (canvas.height * imgWidthMm) / canvas.width;
+          const imgWidthMm = pageWidthMm;
+          const imgHeightMm = (canvas.height * imgWidthMm) / canvas.width;
 
-        let heightLeftMm = imgHeightMm;
-        let offsetYmm = 0;
+          let heightLeftMm = imgHeightMm;
+          let offsetYmm = 0;
 
-        while (heightLeftMm > 0.5) {
-          if (!isFirstPdfPage) {
-            pdf.addPage('a4', 'portrait');
+          while (heightLeftMm > 0.5) {
+            if (!isFirstPdfPage) {
+              pdf.addPage('a4', 'portrait');
+            }
+            isFirstPdfPage = false;
+
+            pdf.addImage(
+              canvas.toDataURL('image/jpeg', 0.94),
+              'JPEG',
+              0,
+              -offsetYmm,
+              imgWidthMm,
+              imgHeightMm,
+              undefined,
+              'FAST'
+            );
+
+            heightLeftMm -= pageHeightMm;
+            offsetYmm += pageHeightMm;
           }
-          isFirstPdfPage = false;
-
-          pdf.addImage(
-            canvas.toDataURL('image/jpeg', 0.94),
-            'JPEG',
-            0,
-            -offsetYmm,
-            imgWidthMm,
-            imgHeightMm,
-            undefined,
-            'FAST'
-          );
-
-          heightLeftMm -= pageHeightMm;
-          offsetYmm += pageHeightMm;
         }
+      } finally {
+        previewViewport.classList.remove('pdf-capturing');
+        if (wrapper) wrapper.style.transform = prevWrapperTransform;
       }
 
-      if (wrapper) wrapper.style.transform = prevWrapperTransform;
-      const outPdfName = `${f.baseName} (edited).pdf`;
+      const suffix = mode === 'original' ? '(original edited)' : '(edited)';
+      const outPdfName = `${f.baseName} ${suffix}.pdf`;
       pdf.save(outPdfName);
     }
 
@@ -1683,21 +2905,24 @@
       const f = getActiveFile();
       if (!f || appState.isExporting) return;
 
+      const activeMode = appState.previewTab;
+      const suffix = activeMode === 'original' ? '(original edited)' : '(edited)';
+
       appState.isExporting = true;
       exportBothBtn.disabled = true;
       const origHtml = exportBothBtn.innerHTML;
       exportBothBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Exporting Excel + PDF...</span>';
 
       try {
-        const wb = buildExportableXlsxWorkbook(f);
-        const outXlsxName = `${f.baseName} (edited).xlsx`;
+        const wb = buildExportableXlsxWorkbook(f, activeMode);
+        const outXlsxName = `${f.baseName} ${suffix}.xlsx`;
         XLSX.writeFile(wb, outXlsxName);
         statusText.textContent = `Downloaded "${outXlsxName}", generating PDF...`;
 
         await new Promise(res => setTimeout(res, 300));
 
-        await generateAndDownloadPdfForActiveFile(f);
-        statusText.textContent = `Completed! Downloaded "${outXlsxName}" and "${f.baseName} (edited).pdf"`;
+        await generateAndDownloadPdfForActiveFile(f, activeMode);
+        statusText.textContent = `Completed! Exported ${activeMode === 'original' ? 'Original' : 'Auto-Formatted'} Excel + PDF`;
       } catch (err) {
         console.error(err);
         alert('Export failed: ' + err.message);
@@ -1711,6 +2936,9 @@
 
     exportBatchBtn.addEventListener('click', async () => {
       if (!appState.files.length || appState.isExporting) return;
+      const activeMode = appState.previewTab;
+      const suffix = activeMode === 'original' ? '(original edited)' : '(edited)';
+
       appState.isExporting = true;
       exportBatchBtn.disabled = true;
 
@@ -1722,12 +2950,12 @@
           await new Promise(res => setTimeout(res, 150));
 
           const f = getActiveFile();
-          const wb = buildExportableXlsxWorkbook(f);
-          XLSX.writeFile(wb, `${f.baseName} (edited).xlsx`);
+          const wb = buildExportableXlsxWorkbook(f, activeMode);
+          XLSX.writeFile(wb, `${f.baseName} ${suffix}.xlsx`);
           await new Promise(res => setTimeout(res, 250));
-          await generateAndDownloadPdfForActiveFile(f);
+          await generateAndDownloadPdfForActiveFile(f, activeMode);
         }
-        statusText.textContent = `Batch exported Excel + PDF for all ${appState.files.length} files`;
+        statusText.textContent = `Batch exported (${activeMode}) Excel + PDF for all ${appState.files.length} files`;
       } finally {
         appState.isExporting = false;
         exportBatchBtn.disabled = false;
@@ -1741,7 +2969,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${f.baseName} (original).${f.ext}`;
+      a.download = `${f.baseName} (raw backup).${f.ext}`;
       a.click();
       URL.revokeObjectURL(url);
     });
