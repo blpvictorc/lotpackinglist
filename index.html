@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BLPHK Packing List Formatter &amp; Visual Editor (V20)</title>
+  <title>BLPHK Packing List Studio (V2.1 Multi-Excel Batch Pro)</title>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -14,6 +14,8 @@
   <!-- html2canvas & jsPDF for Direct PDF Generation -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <!-- JSZip for One-Click Batch ZIP Output -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
@@ -180,6 +182,16 @@
       display: block;
     }
 
+    /* Fullscreen Drop Overlay */
+    #globalDropOverlay {
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    #globalDropOverlay.active {
+      opacity: 1;
+    }
+
     /* Hide editor-only highlights during PDF capture */
     .pdf-capturing .orig-editable-cell:hover,
     .pdf-capturing .cell-marquee-selected {
@@ -200,19 +212,28 @@
 </head>
 <body class="text-slate-800 h-screen flex flex-col overflow-hidden select-none">
 
+  <!-- Full-Window Drag & Drop Overlay -->
+  <div id="globalDropOverlay" class="fixed inset-0 z-50 bg-blue-950/80 backdrop-blur-sm border-4 border-dashed border-sky-400 flex flex-col items-center justify-center text-white">
+    <div class="bg-slate-900/90 border border-sky-400/50 rounded-3xl px-8 py-6 text-center shadow-2xl">
+      <i class="fa-solid fa-file-excel text-5xl text-emerald-400 mb-3 animate-bounce"></i>
+      <h2 class="text-xl font-extrabold tracking-tight">Drop Multiple Excel Files Here</h2>
+      <p class="text-xs text-slate-300 mt-1">All .xls / .xlsx files will be added to your Batch Queue automatically</p>
+    </div>
+  </div>
+
   <!-- Unified Dark Slate Header -->
   <header class="bg-slate-950 text-white shadow-lg px-4 py-2 flex flex-wrap justify-between items-center gap-2 z-30 border-b border-slate-800 shrink-0">
     <div class="flex items-center space-x-2.5">
       <div class="bg-gradient-to-br from-blue-500 to-indigo-600 p-2 rounded-xl shadow-md shadow-blue-950/50 border border-blue-400/20">
-        <i class="fa-solid fa-file-excel text-base text-white"></i>
+        <i class="fa-solid fa-boxes-packing text-base text-white"></i>
       </div>
       <div>
         <h1 class="text-sm sm:text-base font-extrabold tracking-tight flex items-center gap-2">
           BLPHK Packing List Studio
-          <span class="bg-blue-500/20 text-blue-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-400/30 mono-font">V20-MARQUEE-EDIT</span>
+          <span class="bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-400/30 mono-font">V2.1 Multi-Excel Batch</span>
         </h1>
         <div class="hidden sm:flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-400 font-medium">
-          <span>Auto-Format &amp; Marquee Box-Select PDF Editor</span>
+          <span>Multi-File Input &amp; One-Click Batch Output (Excel + PDF / ZIP)</span>
           <span>•</span>
           <span id="headerActiveModeHint" class="text-emerald-400 font-bold">Output Target: Auto-Formatted</span>
         </div>
@@ -220,17 +241,25 @@
     </div>
 
     <!-- Center File Switcher -->
-    <div class="flex flex-wrap items-center gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800 shadow-inner">
-      <div class="flex items-center gap-1.5 px-2">
+    <div class="flex flex-wrap items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800 shadow-inner">
+      <button type="button" id="prevFileBtn" disabled class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 disabled:pointer-events-none text-slate-200 flex items-center justify-center transition cursor-pointer" title="Previous File">
+        <i class="fa-solid fa-chevron-left text-[10px]"></i>
+      </button>
+
+      <div class="flex items-center gap-1.5 px-1">
         <i class="fa-solid fa-layer-group text-blue-400 text-xs"></i>
-        <select id="batchFileSelect" disabled class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 min-w-[200px]">
+        <select id="batchFileSelect" disabled class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 min-w-[210px] max-w-[300px]">
           <option value="">No Excel files loaded</option>
         </select>
       </div>
 
+      <button type="button" id="nextFileBtn" disabled class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 disabled:pointer-events-none text-slate-200 flex items-center justify-center transition cursor-pointer" title="Next File">
+        <i class="fa-solid fa-chevron-right text-[10px]"></i>
+      </button>
+
       <div class="h-4 w-[1px] bg-slate-700 hidden sm:block"></div>
 
-      <button id="reapplyAutoBtn" disabled class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none border border-slate-700 rounded-lg text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition cursor-pointer" title="Reset active mode back to clean initial state">
+      <button id="reapplyAutoBtn" disabled class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none border border-slate-700 rounded-lg text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition cursor-pointer" title="Reset active file back to clean initial state">
         <i class="fa-solid fa-rotate-left text-amber-400 text-[11px]"></i>
         <span id="resetBtnLabel">Reset Auto</span>
       </button>
@@ -238,27 +267,39 @@
 
     <!-- Right Action Buttons -->
     <div class="flex flex-wrap items-center gap-2">
-      <button id="uploadHeaderBtn" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold rounded-lg shadow-sm flex items-center space-x-1.5 transition cursor-pointer">
-        <i class="fa-solid fa-folder-open text-amber-300"></i>
-        <span>Select Excel(s)</span>
+      <button id="uploadHeaderBtn" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold rounded-lg shadow-sm flex items-center space-x-1.5 transition cursor-pointer" title="Select one or multiple Excel files (Ctrl/Shift-click in dialog)">
+        <i class="fa-solid fa-folder-plus text-amber-300"></i>
+        <span>+ Add Excel(s)</span>
       </button>
 
-      <button id="downloadOriginalBtn" disabled class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none border border-slate-700 text-slate-200 text-xs font-bold rounded-lg shadow-sm flex items-center space-x-1.5 transition cursor-pointer" title="Download untouched backup copy of original file">
-        <i class="fa-solid fa-clock-rotate-left text-slate-300"></i>
-        <span class="hidden md:inline">Raw Backup</span>
+      <button id="exportSingleBtn" disabled class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none border border-slate-600 text-slate-100 text-xs font-bold rounded-lg shadow-sm flex items-center space-x-1.5 transition cursor-pointer" title="Export only the currently viewed file (Excel + PDF)">
+        <i class="fa-solid fa-file-export text-sky-400"></i>
+        <span id="exportSingleLabel">Export Current (2)</span>
       </button>
 
-      <button id="exportBothBtn" disabled class="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-500 hover:to-blue-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-extrabold rounded-lg shadow-md shadow-blue-950/40 flex items-center space-x-2 transition cursor-pointer" title="Export active tab (Auto-Formatted or Original) to Excel + PDF">
+      <button id="exportBatchDirectBtn" disabled class="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-500 hover:to-blue-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-extrabold rounded-lg shadow-md shadow-blue-950/40 flex items-center space-x-1.5 transition cursor-pointer" title="Export ALL loaded Excel files directly as individual .xlsx + .pdf downloads">
         <i class="fa-solid fa-download"></i>
-        <span id="exportBothLabel">Export Auto (Excel + PDF)</span>
+        <span>Export All (<span id="batchCountDirect">0</span> × 2)</span>
       </button>
 
-      <button id="exportBatchBtn" disabled class="hidden px-3 py-1.5 bg-teal-700 hover:bg-teal-600 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-bold rounded-lg shadow-md shadow-teal-950/40 flex items-center space-x-1.5 transition cursor-pointer">
-        <i class="fa-solid fa-boxes-stacked"></i>
-        <span>Export All (<span id="batchCountBtn">0</span>)</span>
+      <button id="exportBatchZipBtn" disabled class="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-extrabold rounded-lg shadow-md shadow-teal-950/40 flex items-center space-x-1.5 transition cursor-pointer" title="Package ALL loaded Excel + PDF files into a single clean .zip archive">
+        <i class="fa-solid fa-file-zipper"></i>
+        <span>All ZIP (<span id="batchCountZip">0</span>)</span>
       </button>
     </div>
   </header>
+
+  <!-- Batch Progress Bar (Visible during Multi-File Export) -->
+  <div id="batchProgressBanner" class="hidden bg-indigo-950 text-white px-4 py-1.5 border-b border-indigo-700 flex items-center justify-between gap-4 shrink-0">
+    <div class="flex items-center gap-2 text-xs font-bold">
+      <i class="fa-solid fa-spinner fa-spin text-amber-400"></i>
+      <span id="batchProgressText">Batch Exporting 1 / 5...</span>
+    </div>
+    <div class="flex-1 max-w-md bg-indigo-900 rounded-full h-2 overflow-hidden border border-indigo-700">
+      <div id="batchProgressFill" class="bg-gradient-to-r from-emerald-400 to-sky-400 h-full transition-all duration-200" style="width: 0%"></div>
+    </div>
+    <span id="batchProgressPct" class="mono-font text-xs font-extrabold text-emerald-300">0%</span>
+  </div>
 
   <!-- Main Workspace -->
   <main id="mainWorkspace" class="flex-1 flex flex-col overflow-hidden">
@@ -268,13 +309,13 @@
       <div class="flex items-center gap-2.5 min-w-0 flex-1">
         <button id="dropZoneBar" class="px-3 py-1 bg-blue-50 hover:bg-blue-100 border border-dashed border-blue-400 rounded-lg text-xs font-bold text-blue-700 flex items-center gap-2 cursor-pointer transition shrink-0">
           <i class="fa-solid fa-cloud-arrow-up"></i>
-          <span>Drop or Browse Excel</span>
+          <span>Drop Multiple Excels Here</span>
         </button>
         <input type="file" id="fileInput" accept=".xls,.xlsx,.xlsm,.xlsb" multiple class="hidden" />
 
         <div class="min-w-0 flex items-center gap-2">
           <span id="sampleBadge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-full mono-font shrink-0"></span>
-          <span id="statusText" class="text-xs font-semibold text-slate-700 truncate">Ready — Drop Packing List Excel file(s) (.xls / .xlsx) to begin</span>
+          <span id="statusText" class="text-xs font-semibold text-slate-700 truncate">Ready — Drop 1 or multiple Packing List Excel files (.xls / .xlsx) anywhere on this window</span>
         </div>
       </div>
 
@@ -292,7 +333,7 @@
           Total GW: <b id="kpiTotalGw" class="mono-font">-</b>
         </div>
         <span id="activeFileLabel" class="text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 px-2.5 py-0.5 rounded-md mono-font">
-          No file
+          0 files
         </span>
       </div>
     </div>
@@ -300,12 +341,12 @@
     <!-- Main Split Area: Collapsible Left Sidebar + Dominant Right PDF Editor -->
     <div class="flex-1 flex overflow-hidden p-2.5 gap-2.5">
 
-      <!-- Left Panel: Collapsible Fine-Tuning Studio -->
-      <aside id="controlSidebar" class="w-[370px] max-w-[40vw] bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden transition-all duration-200 shrink-0">
+      <!-- Left Panel: Collapsible Fine-Tuning & Batch Queue Studio -->
+      <aside id="controlSidebar" class="w-[380px] max-w-[40vw] bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden transition-all duration-200 shrink-0">
         <div class="bg-slate-50 border-b border-slate-200 px-3.5 py-2 flex items-center justify-between shrink-0">
           <span class="text-xs font-bold text-slate-700 flex items-center gap-2 truncate">
             <i class="fa-solid fa-sliders text-blue-600"></i>
-            <span class="truncate">Formatting Fine-Tuning Studio</span>
+            <span class="truncate">Batch Queue &amp; Fine-Tuning</span>
           </span>
           <button type="button" id="btnCollapseSidebar" class="px-2 py-1 bg-slate-200/80 hover:bg-slate-300 text-slate-700 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition shrink-0" title="Collapse left panel to maximize PDF workspace">
             <i class="fa-solid fa-angles-left text-[10px]"></i>
@@ -314,12 +355,34 @@
         </div>
 
         <div id="emptyControlsPlaceholder" class="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400">
-          <i class="fa-solid fa-table-list text-3xl text-slate-300 mb-2"></i>
-          <p class="text-xs font-bold text-slate-600">Awaiting Packing List Workbook</p>
-          <p class="text-[11px] mt-1 max-w-xs">Upload an Excel file to auto-format or switch to the Original tab for marquee box-select &amp; visual editing.</p>
+          <i class="fa-solid fa-copy text-3xl text-slate-300 mb-2"></i>
+          <p class="text-xs font-bold text-slate-600">No Workbooks in Queue</p>
+          <p class="text-[11px] mt-1 max-w-xs">Select or drag multiple Excel files at once. Each file is automatically formatted and ready for 1-click batch export.</p>
         </div>
 
         <div id="controlsContent" class="hidden flex-1 overflow-y-auto p-3 space-y-3 select-text">
+
+          <!-- Section 0: Batch File Queue Manager -->
+          <div class="rounded-xl border border-blue-200 bg-blue-50/40 p-2.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-blue-900 flex items-center gap-1.5">
+                <i class="fa-solid fa-list-check text-blue-600"></i>
+                Batch Queue (<span id="queueCountHeader">0</span>)
+              </span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="btnAddMoreQueue" class="px-2 py-0.5 bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold rounded cursor-pointer">
+                  + Add More
+                </button>
+                <button type="button" id="btnClearAllQueue" class="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-700 text-[10px] font-bold rounded cursor-pointer">
+                  Clear All
+                </button>
+              </div>
+            </div>
+
+            <div id="batchQueueList" class="max-h-40 overflow-y-auto space-y-1 pr-0.5">
+              <!-- Populated dynamically with all loaded Excel files -->
+            </div>
+          </div>
 
           <!-- Section 1: Sample Detection & Total GW in Remarks (Column J) -->
           <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
@@ -380,17 +443,22 @@
               </button>
             </div>
 
-            <div id="pageBreaksList" class="max-h-36 overflow-y-auto space-y-1 pr-1">
+            <div id="pageBreaksList" class="max-h-32 overflow-y-auto space-y-1 pr-1">
               <!-- Dynamic page break chips -->
             </div>
           </div>
 
           <!-- Section 3: Row Padding & Display -->
           <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
-            <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <i class="fa-solid fa-up-down text-amber-600"></i>
-              3. Row Padding &amp; Display
-            </span>
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <i class="fa-solid fa-up-down text-amber-600"></i>
+                3. Row Padding &amp; Display
+              </span>
+              <button type="button" id="btnApplyLayoutAll" class="text-[10px] font-bold text-amber-700 hover:underline cursor-pointer" title="Apply these padding & font scale settings to ALL loaded Excel files">
+                Apply to All Files
+              </button>
+            </div>
 
             <div class="grid grid-cols-3 gap-2">
               <div>
@@ -413,7 +481,7 @@
                 <span>Show Row # Gutter</span>
               </label>
               <button type="button" id="btnApplyLayout" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-white text-[10px] font-bold rounded-lg cursor-pointer">
-                Apply Layout
+                Apply Current
               </button>
             </div>
           </div>
@@ -423,12 +491,12 @@
 
       <!-- Collapsed Left Strip (Shown when sidebar is collapsed) -->
       <div id="collapsedSidebarStrip" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col items-center py-3 px-1.5 gap-3 shrink-0">
-        <button type="button" id="btnExpandSidebar" class="w-9 h-9 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shadow cursor-pointer transition" title="Expand Formatting Fine-Tuning Studio">
+        <button type="button" id="btnExpandSidebar" class="w-9 h-9 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shadow cursor-pointer transition" title="Expand Batch Queue & Fine-Tuning Studio">
           <i class="fa-solid fa-sliders text-sm"></i>
         </button>
         <div class="w-6 h-[1px] bg-slate-200"></div>
         <span class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 [writing-mode:vertical-rl] rotate-180 select-none">
-          Fine-Tuning Studio
+          Batch &amp; Studio
         </span>
       </div>
 
@@ -450,20 +518,18 @@
             </button>
           </div>
 
-          <!-- Original Mode Interactive Toolbar (Visible only when Original tab is active) -->
+          <!-- Original Mode Interactive Toolbar -->
           <div id="originalModeTools" class="hidden flex flex-wrap items-center gap-1.5 bg-slate-950/95 border border-slate-700/80 px-2 py-1 rounded-xl">
-
-            <!-- Tool Selector: Edit/Drag vs Box Select vs Eraser -->
             <div class="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-0.5 text-[11px] font-bold">
-              <button type="button" id="toolEditDragBtn" class="px-2.5 py-1 rounded-md bg-indigo-600 text-white flex items-center gap-1.5 cursor-pointer transition" title="Double-click cell to type inline, single-click for options, or drag cell to move">
+              <button type="button" id="toolEditDragBtn" class="px-2.5 py-1 rounded-md bg-indigo-600 text-white flex items-center gap-1.5 cursor-pointer transition">
                 <i class="fa-solid fa-arrow-pointer text-[10px]"></i>
                 <span>Edit / Drag</span>
               </button>
-              <button type="button" id="toolBoxSelectBtn" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition" title="Drag a box over multiple cells/items to select and bulk delete (or hold Shift + Drag anytime)">
+              <button type="button" id="toolBoxSelectBtn" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition">
                 <i class="fa-solid fa-vector-square text-[10px] text-sky-400"></i>
                 <span>Box Select</span>
               </button>
-              <button type="button" id="toolEraserBtn" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition" title="Click any cell or text box to immediately clear it">
+              <button type="button" id="toolEraserBtn" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition">
                 <i class="fa-solid fa-eraser text-[10px] text-rose-400"></i>
                 <span>Eraser</span>
               </button>
@@ -471,29 +537,26 @@
 
             <div class="h-4 w-[1px] bg-slate-700"></div>
 
-            <!-- Add Text Box -->
             <button type="button" id="btnAddTextBox" disabled class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition">
               <i class="fa-solid fa-square-plus"></i>
               <span>+ Text Box</span>
             </button>
 
-            <!-- Undo Button -->
-            <button type="button" id="btnUndoOriginal" disabled class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-35 disabled:pointer-events-none border border-slate-700 text-slate-200 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition" title="Undo last change (Ctrl+Z)">
+            <button type="button" id="btnUndoOriginal" disabled class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-35 disabled:pointer-events-none border border-slate-700 text-slate-200 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition">
               <i class="fa-solid fa-reply text-[10px] text-sky-400"></i>
               <span>Undo</span>
             </button>
 
-            <!-- Restore Button -->
-            <button type="button" id="btnRestoreOriginal" disabled class="px-2.5 py-1 bg-amber-600/90 hover:bg-amber-500 disabled:opacity-40 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition" title="Restore Original view and clear all edits">
+            <button type="button" id="btnRestoreOriginal" disabled class="px-2.5 py-1 bg-amber-600/90 hover:bg-amber-500 disabled:opacity-40 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition">
               <i class="fa-solid fa-clock-rotate-left text-[10px]"></i>
               <span>Restore</span>
             </button>
           </div>
 
-          <!-- Auto Mode Hint (Visible only when Auto tab is active) -->
+          <!-- Auto Mode Hint -->
           <div id="autoModeHint" class="hidden xl:flex items-center gap-1.5 text-[11px] text-slate-400">
             <span class="bg-slate-800 text-slate-300 border border-slate-700 px-2.5 py-0.5 rounded-full">
-              Click any cell to edit text • Output follows active tab
+              All files auto-formatted • Click "Export All" or "All ZIP" to output everything in 1 click
             </span>
           </div>
 
@@ -523,7 +586,7 @@
           <span id="originalEditCounter" class="mono-font text-[10px] bg-indigo-900 border border-indigo-700 px-2 py-0.5 rounded text-indigo-200">0 Text Boxes</span>
         </div>
 
-        <!-- Floating Bulk Selection Action Bar (Appears when cells/boxes are box-selected) -->
+        <!-- Floating Bulk Selection Action Bar -->
         <div id="bulkSelectionBar" class="hidden absolute bottom-5 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 backdrop-blur border border-sky-500/60 text-white px-4 py-2 rounded-2xl shadow-2xl flex flex-wrap items-center gap-3">
           <div class="flex items-center gap-2 text-xs font-extrabold text-sky-300 mono-font">
             <i class="fa-solid fa-object-group"></i>
@@ -550,8 +613,9 @@
         <!-- Paginated Canvas Viewport -->
         <div id="previewViewport" class="flex-1 overflow-auto dark-scroll p-5 flex flex-col items-center gap-6 bg-slate-900/70">
           <div class="w-full h-full flex flex-col items-center justify-center text-slate-500 text-xs gap-2 py-12">
-            <i class="fa-solid fa-print text-2xl text-slate-600"></i>
-            <span>Upload an Excel file to preview Auto-Formatted output or edit the Original PDF layout</span>
+            <i class="fa-solid fa-copy text-3xl text-slate-600"></i>
+            <span class="font-bold text-slate-400">Drop multiple Excel files (.xls / .xlsx) anywhere on screen</span>
+            <span>All files will be processed at once for 1-click Batch Export (Excel + PDF or ZIP)</span>
           </div>
         </div>
       </section>
@@ -577,13 +641,12 @@
       <div class="p-4 space-y-3">
         <textarea id="modalCellInput" rows="4" class="w-full p-2.5 border border-slate-300 rounded-xl text-xs mono-font text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 whitespace-pre"></textarea>
 
-        <!-- Delete Item / Row Controls -->
         <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
           <div class="flex items-center gap-1.5">
-            <button type="button" id="btnDeleteCellItem" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold rounded-lg cursor-pointer" title="Clear text in this cell/item">
+            <button type="button" id="btnDeleteCellItem" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold rounded-lg cursor-pointer">
               <i class="fa-solid fa-eraser mr-1"></i>Delete Cell
             </button>
-            <button type="button" id="btnDeleteRowItem" class="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold rounded-lg cursor-pointer" title="Clear all cells in this entire row">
+            <button type="button" id="btnDeleteRowItem" class="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold rounded-lg cursor-pointer">
               <i class="fa-solid fa-trash-can mr-1"></i>Delete Row
             </button>
           </div>
@@ -677,8 +740,8 @@
       editingTarget: null,
       editingTextBoxId: null,
       selectedTextBoxId: null,
-      selectedCellKeys: new Set(),  // Set of "r,c" strings
-      selectedBoxIds: new Set(),    // Set of floating textBox ids
+      selectedCellKeys: new Set(),
+      selectedBoxIds: new Set(),
       isInlineEditing: false,
       isExporting: false
     };
@@ -1295,25 +1358,40 @@
     }
 
     // =========================================================================
-    // DOM REFERENCES & SIDEBAR COLLAPSE / EXPAND
+    // DOM REFERENCES
     // =========================================================================
+    const globalDropOverlay = document.getElementById('globalDropOverlay');
     const fileInput = document.getElementById('fileInput');
     const dropZoneBar = document.getElementById('dropZoneBar');
     const uploadHeaderBtn = document.getElementById('uploadHeaderBtn');
     const batchFileSelect = document.getElementById('batchFileSelect');
+    const prevFileBtn = document.getElementById('prevFileBtn');
+    const nextFileBtn = document.getElementById('nextFileBtn');
     const reapplyAutoBtn = document.getElementById('reapplyAutoBtn');
     const resetBtnLabel = document.getElementById('resetBtnLabel');
-    const downloadOriginalBtn = document.getElementById('downloadOriginalBtn');
-    const exportBothBtn = document.getElementById('exportBothBtn');
-    const exportBothLabel = document.getElementById('exportBothLabel');
-    const exportBatchBtn = document.getElementById('exportBatchBtn');
-    const batchCountBtn = document.getElementById('batchCountBtn');
+
+    const exportSingleBtn = document.getElementById('exportSingleBtn');
+    const exportSingleLabel = document.getElementById('exportSingleLabel');
+    const exportBatchDirectBtn = document.getElementById('exportBatchDirectBtn');
+    const batchCountDirect = document.getElementById('batchCountDirect');
+    const exportBatchZipBtn = document.getElementById('exportBatchZipBtn');
+    const batchCountZip = document.getElementById('batchCountZip');
     const headerActiveModeHint = document.getElementById('headerActiveModeHint');
+
+    const batchProgressBanner = document.getElementById('batchProgressBanner');
+    const batchProgressText = document.getElementById('batchProgressText');
+    const batchProgressFill = document.getElementById('batchProgressFill');
+    const batchProgressPct = document.getElementById('batchProgressPct');
 
     const controlSidebar = document.getElementById('controlSidebar');
     const collapsedSidebarStrip = document.getElementById('collapsedSidebarStrip');
     const btnCollapseSidebar = document.getElementById('btnCollapseSidebar');
     const btnExpandSidebar = document.getElementById('btnExpandSidebar');
+
+    const queueCountHeader = document.getElementById('queueCountHeader');
+    const btnAddMoreQueue = document.getElementById('btnAddMoreQueue');
+    const btnClearAllQueue = document.getElementById('btnClearAllQueue');
+    const batchQueueList = document.getElementById('batchQueueList');
 
     const tabAutoBtn = document.getElementById('tabAutoBtn');
     const tabOriginalBtn = document.getElementById('tabOriginalBtn');
@@ -1363,6 +1441,7 @@
     const inputFontScale = document.getElementById('inputFontScale');
     const chkShowRowNumbers = document.getElementById('chkShowRowNumbers');
     const btnApplyLayout = document.getElementById('btnApplyLayout');
+    const btnApplyLayoutAll = document.getElementById('btnApplyLayoutAll');
 
     const previewViewport = document.getElementById('previewViewport');
     const zoomOutBtn = document.getElementById('zoomOutBtn');
@@ -1370,7 +1449,7 @@
     const zoomFitBtn = document.getElementById('zoomFitBtn');
     const zoomLabel = document.getElementById('zoomLabel');
 
-    // Cell Edit Modal Refs
+    // Modals
     const cellEditModal = document.getElementById('cellEditModal');
     const modalCellCoord = document.getElementById('modalCellCoord');
     const modalCellInput = document.getElementById('modalCellInput');
@@ -1381,7 +1460,6 @@
     const btnDeleteRowItem = document.getElementById('btnDeleteRowItem');
     const btnInsertBreakHere = document.getElementById('btnInsertBreakHere');
 
-    // Text Box Modal Refs
     const textBoxModal = document.getElementById('textBoxModal');
     const textBoxModalTitle = document.getElementById('textBoxModalTitle');
     const tbTextInput = document.getElementById('tbTextInput');
@@ -1411,7 +1489,7 @@
     btnExpandSidebar.addEventListener('click', () => setSidebarCollapsed(false));
 
     // =========================================================================
-    // ORIGINAL TOOL MODE SWITCHING (EDIT/DRAG | BOX SELECT | ERASER)
+    // TOOL & TAB SWITCHING
     // =========================================================================
     function setOriginalTool(tool) {
       appState.originalTool = tool;
@@ -1430,22 +1508,14 @@
       previewViewport.classList.toggle('tool-box-select', appState.previewTab === 'original' && tool === 'box-select');
       previewViewport.classList.toggle('tool-eraser', appState.previewTab === 'original' && tool === 'eraser');
 
-      if (tool !== 'box-select') {
-        clearMarqueeSelection();
-      }
-
-      if (getActiveFile()) {
-        renderPaginatedPreview();
-      }
+      if (tool !== 'box-select') clearMarqueeSelection();
+      if (getActiveFile()) renderPaginatedPreview();
     }
 
     toolEditDragBtn.addEventListener('click', () => setOriginalTool('edit'));
     toolBoxSelectBtn.addEventListener('click', () => setOriginalTool('box-select'));
     toolEraserBtn.addEventListener('click', () => setOriginalTool('eraser'));
 
-    // =========================================================================
-    // TAB SWITCHING (AUTO-FORMATTED VS ORIGINAL EDITABLE)
-    // =========================================================================
     function setPreviewTab(tab) {
       appState.previewTab = tab;
       const isOrig = tab === 'original';
@@ -1469,12 +1539,10 @@
         clearMarqueeSelection();
         headerActiveModeHint.textContent = 'Output Target: Auto-Formatted';
         headerActiveModeHint.className = 'text-emerald-400 font-bold';
-        exportBothLabel.textContent = 'Export Auto (Excel + PDF)';
         resetBtnLabel.textContent = 'Reset Auto';
       } else {
         headerActiveModeHint.textContent = 'Output Target: Original (Edited)';
         headerActiveModeHint.className = 'text-indigo-400 font-bold';
-        exportBothLabel.textContent = 'Export Original (Excel + PDF)';
         resetBtnLabel.textContent = 'Restore Original';
         updateUndoButtonState();
       }
@@ -1508,7 +1576,7 @@
     // =========================================================================
     // MARQUEE BOX-SELECT & BULK DELETE LOGIC
     // =========================================================================
-    let marqueeDrag = null; // { startX, startY, additive }
+    let marqueeDrag = null;
 
     function clearMarqueeSelection() {
       appState.selectedCellKeys.clear();
@@ -1595,7 +1663,6 @@
     btnBulkDeleteRows.addEventListener('click', () => deleteSelectedMarqueeItems(true));
     btnClearMarqueeSelection.addEventListener('click', clearMarqueeSelection);
 
-    // Keyboard shortcuts: Delete/Backspace for selected items, Ctrl+Z for Undo, Esc to clear selection
     window.addEventListener('keydown', (e) => {
       if (e.target.matches('input, textarea, select')) return;
 
@@ -1631,7 +1698,7 @@
     });
 
     // =========================================================================
-    // FILE UPLOAD & STATE INITIALIZATION
+    // MULTI-EXCEL FILE UPLOAD, APPEND & QUEUE MANAGEMENT
     // =========================================================================
     function getActiveFile() {
       return appState.files[appState.activeIndex] || null;
@@ -1639,72 +1706,215 @@
 
     dropZoneBar.addEventListener('click', () => fileInput.click());
     uploadHeaderBtn.addEventListener('click', () => fileInput.click());
+    btnAddMoreQueue.addEventListener('click', () => fileInput.click());
 
-    dropZoneBar.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      dropZoneBar.classList.add('border-blue-600', 'bg-blue-100');
+    // Full-window drag & drop support for multiple Excel files
+    let windowDragCounter = 0;
+    window.addEventListener('dragenter', (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
+        windowDragCounter++;
+        globalDropOverlay.classList.add('active');
+      }
     });
-    dropZoneBar.addEventListener('dragleave', () => {
-      dropZoneBar.classList.remove('border-blue-600', 'bg-blue-100');
+    window.addEventListener('dragleave', (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
+        windowDragCounter--;
+        if (windowDragCounter <= 0) {
+          windowDragCounter = 0;
+          globalDropOverlay.classList.remove('active');
+        }
+      }
     });
-    dropZoneBar.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dropZoneBar.classList.remove('border-blue-600', 'bg-blue-100');
-      if (e.dataTransfer.files.length) handleFilesUpload(e.dataTransfer.files);
+    window.addEventListener('dragover', (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
+        e.preventDefault();
+      }
     });
+    window.addEventListener('drop', (e) => {
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        e.preventDefault();
+        windowDragCounter = 0;
+        globalDropOverlay.classList.remove('active');
+        handleFilesUpload(e.dataTransfer.files, true);
+      }
+    });
+
     fileInput.addEventListener('change', (e) => {
-      if (e.target.files.length) handleFilesUpload(e.target.files);
+      if (e.target.files.length) handleFilesUpload(e.target.files, true);
       e.target.value = '';
     });
 
-    async function handleFilesUpload(fileList) {
-      statusText.textContent = `Processing ${fileList.length} Excel file(s)...`;
-      const newEntries = [];
-
-      for (const file of fileList) {
-        if (!/\.(xls|xlsx|xlsm|xlsb)$/i.test(file.name)) continue;
-        const buf = await file.arrayBuffer();
-        const processed = parseAndAutomateWorkbook(file.name, buf);
-        newEntries.push(processed);
-      }
-
-      if (!newEntries.length) {
+    async function handleFilesUpload(fileList, append = true) {
+      const validFiles = Array.from(fileList).filter(f => /\.(xls|xlsx|xlsm|xlsb)$/i.test(f.name));
+      if (!validFiles.length) {
         alert('Please select valid Excel files (.xls, .xlsx, .xlsm, .xlsb).');
         return;
       }
 
-      appState.files = newEntries;
-      appState.activeIndex = 0;
+      statusText.textContent = `Auto-formatting ${validFiles.length} Excel file(s)...`;
+      const newlyProcessed = [];
+
+      for (const file of validFiles) {
+        const buf = await file.arrayBuffer();
+        const processed = parseAndAutomateWorkbook(file.name, buf);
+        newlyProcessed.push(processed);
+      }
+
+      if (append && appState.files.length > 0) {
+        const firstNewIndex = appState.files.length;
+        appState.files.push(...newlyProcessed);
+        appState.activeIndex = firstNewIndex;
+      } else {
+        appState.files = newlyProcessed;
+        appState.activeIndex = 0;
+      }
+
       clearMarqueeSelection();
       refreshFileSelector();
       loadActiveFileToUI();
-      statusText.textContent = `Loaded ${newEntries.length} file(s) — Switch tabs to preview Auto-Formatted or edit Original PDF`;
+      statusText.textContent = `Batch Ready: ${appState.files.length} Excel file(s) loaded — Click "Export All" or "All ZIP" to output all at once`;
     }
+
+    function removeFileFromBatch(idx) {
+      if (idx < 0 || idx >= appState.files.length) return;
+      appState.files.splice(idx, 1);
+      if (appState.files.length === 0) {
+        appState.activeIndex = -1;
+      } else if (appState.activeIndex >= appState.files.length) {
+        appState.activeIndex = appState.files.length - 1;
+      }
+      clearMarqueeSelection();
+      refreshFileSelector();
+      loadActiveFileToUI();
+    }
+
+    btnClearAllQueue.addEventListener('click', () => {
+      appState.files = [];
+      appState.activeIndex = -1;
+      clearMarqueeSelection();
+      refreshFileSelector();
+      loadActiveFileToUI();
+      previewViewport.innerHTML = `
+        <div class="w-full h-full flex flex-col items-center justify-center text-slate-500 text-xs gap-2 py-12">
+          <i class="fa-solid fa-copy text-3xl text-slate-600"></i>
+          <span class="font-bold text-slate-400">Queue cleared — Drop multiple Excel files (.xls / .xlsx) anywhere on screen</span>
+        </div>
+      `;
+      statusText.textContent = 'Queue cleared — Ready for new Excel files';
+    });
 
     function refreshFileSelector() {
+      const count = appState.files.length;
       batchFileSelect.innerHTML = '';
-      appState.files.forEach((f, idx) => {
-        const opt = document.createElement('option');
-        opt.value = String(idx);
-        opt.textContent = `[${idx + 1}/${appState.files.length}] ${f.fileName}`;
-        batchFileSelect.appendChild(opt);
-      });
-      batchFileSelect.disabled = appState.files.length === 0;
-      batchFileSelect.value = String(appState.activeIndex);
 
-      if (appState.files.length > 1) {
-        exportBatchBtn.classList.remove('hidden');
-        exportBatchBtn.disabled = false;
-        batchCountBtn.textContent = String(appState.files.length);
+      if (count === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'No Excel files loaded';
+        batchFileSelect.appendChild(opt);
       } else {
-        exportBatchBtn.classList.add('hidden');
-        exportBatchBtn.disabled = true;
+        appState.files.forEach((f, idx) => {
+          const opt = document.createElement('option');
+          opt.value = String(idx);
+          opt.textContent = `[${idx + 1}/${count}] ${f.fileName}`;
+          batchFileSelect.appendChild(opt);
+        });
       }
+
+      batchFileSelect.disabled = count === 0;
+      prevFileBtn.disabled = count <= 1 || appState.activeIndex <= 0;
+      nextFileBtn.disabled = count <= 1 || appState.activeIndex >= count - 1;
+
+      if (count > 0) {
+        batchFileSelect.value = String(appState.activeIndex);
+      }
+
+      queueCountHeader.textContent = String(count);
+      batchCountDirect.textContent = String(count);
+      batchCountZip.textContent = String(count);
+
+      exportSingleBtn.disabled = count === 0 || appState.isExporting;
+      exportBatchDirectBtn.disabled = count === 0 || appState.isExporting;
+      exportBatchZipBtn.disabled = count === 0 || appState.isExporting;
+
+      renderBatchQueueSidebar();
     }
+
+    function renderBatchQueueSidebar() {
+      if (!appState.files.length) {
+        batchQueueList.innerHTML = '';
+        return;
+      }
+
+      batchQueueList.innerHTML = appState.files.map((f, idx) => {
+        const isActive = idx === appState.activeIndex;
+        const pageCount = getPageRangesForMode(f, appState.previewTab).length;
+        return `
+          <div data-select-file="${idx}" class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] cursor-pointer transition ${
+            isActive
+              ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+              : 'bg-white hover:bg-blue-50/80 text-slate-700 border-slate-200'
+          }">
+            <div class="min-w-0 flex-1">
+              <div class="font-bold truncate flex items-center gap-1.5">
+                <span class="mono-font text-[10px] opacity-80">#${idx + 1}</span>
+                <span class="truncate">${escapeHtml(f.fileName)}</span>
+              </div>
+              <div class="text-[9.5px] mono-font flex items-center gap-2 mt-0.5 ${isActive ? 'text-blue-100' : 'text-slate-400'}">
+                <span>GW: ${escapeHtml(f.totalValStr || 'N/A')}</span>
+                <span>•</span>
+                <span>${pageCount}p</span>
+                ${f.foundSample ? `<span class="px-1 rounded ${isActive ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-amber-100 text-amber-800 font-bold'}">SAMPLE</span>` : ''}
+              </div>
+            </div>
+            <button type="button" data-remove-file="${idx}" class="w-5 h-5 rounded flex items-center justify-center shrink-0 transition ${
+              isActive ? 'hover:bg-blue-500 text-blue-100' : 'hover:bg-rose-100 text-slate-400 hover:text-rose-600'
+            }" title="Remove from batch">
+              <i class="fa-solid fa-xmark text-[10px]"></i>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    batchQueueList.addEventListener('click', (e) => {
+      const removeBtn = e.target.closest('[data-remove-file]');
+      if (removeBtn) {
+        e.stopPropagation();
+        removeFileFromBatch(Number(removeBtn.dataset.removeFile));
+        return;
+      }
+      const item = e.target.closest('[data-select-file]');
+      if (item) {
+        appState.activeIndex = Number(item.dataset.selectFile);
+        clearMarqueeSelection();
+        refreshFileSelector();
+        loadActiveFileToUI();
+      }
+    });
+
+    prevFileBtn.addEventListener('click', () => {
+      if (appState.activeIndex > 0) {
+        appState.activeIndex--;
+        clearMarqueeSelection();
+        refreshFileSelector();
+        loadActiveFileToUI();
+      }
+    });
+
+    nextFileBtn.addEventListener('click', () => {
+      if (appState.activeIndex < appState.files.length - 1) {
+        appState.activeIndex++;
+        clearMarqueeSelection();
+        refreshFileSelector();
+        loadActiveFileToUI();
+      }
+    });
 
     batchFileSelect.addEventListener('change', (e) => {
       appState.activeIndex = Number(e.target.value);
       clearMarqueeSelection();
+      refreshFileSelector();
       loadActiveFileToUI();
     });
 
@@ -1716,6 +1926,7 @@
       } else {
         const resetObj = parseAndAutomateWorkbook(current.fileName, current.originalBuffer);
         appState.files[appState.activeIndex] = resetObj;
+        refreshFileSelector();
         loadActiveFileToUI();
         statusText.textContent = `Reset "${resetObj.fileName}" Auto-Formatted tab back to clean automated rules`;
       }
@@ -1726,8 +1937,9 @@
       const hasFile = Boolean(f);
 
       reapplyAutoBtn.disabled = !hasFile;
-      downloadOriginalBtn.disabled = !hasFile;
-      exportBothBtn.disabled = !hasFile || appState.isExporting;
+      exportSingleBtn.disabled = !hasFile || appState.isExporting;
+      exportBatchDirectBtn.disabled = !hasFile || appState.isExporting;
+      exportBatchZipBtn.disabled = !hasFile || appState.isExporting;
       zoomOutBtn.disabled = !hasFile;
       zoomInBtn.disabled = !hasFile;
       zoomFitBtn.disabled = !hasFile;
@@ -1738,9 +1950,17 @@
       emptyControlsPlaceholder.classList.toggle('hidden', hasFile);
       controlsContent.classList.toggle('hidden', !hasFile);
 
-      if (!f) return;
+      if (!f) {
+        activeFileLabel.textContent = '0 files';
+        sampleBadge.classList.add('hidden');
+        kpiClearCount.textContent = '0';
+        kpiClearedHeaderCells.textContent = '0';
+        kpiBreakCount.textContent = '0';
+        kpiTotalGw.textContent = '-';
+        return;
+      }
 
-      activeFileLabel.textContent = `${f.fileName} (${f.maxRow + 1}×${f.maxCol + 1})`;
+      activeFileLabel.textContent = `[${appState.activeIndex + 1}/${appState.files.length}] ${f.fileName}`;
       kpiClearCount.textContent = String(f.clearCount);
       kpiClearedHeaderCells.textContent = String(f.clearedHeaderCells);
       kpiTotalGw.textContent = f.totalValStr || 'Not Found';
@@ -1777,6 +1997,7 @@
       if (!f) return;
       f.foundSample = chkSampleDetected.checked;
       rebuildRemarksFromControls();
+      renderBatchQueueSidebar();
       loadActiveFileToUI();
     });
 
@@ -1793,6 +2014,7 @@
         f.autoGrid[f.remarksRow][COL_J].v = f.finalRemarksJ;
         f.autoGrid[f.remarksRow][COL_J].w = f.finalRemarksJ;
       }
+      renderBatchQueueSidebar();
       if (appState.previewTab === 'auto') renderPaginatedPreview();
     }
 
@@ -1863,6 +2085,7 @@
       } else {
         modeState.pageBreaks.push(rowIdx);
       }
+      renderBatchQueueSidebar();
       renderPageBreaksSidebar();
       renderPaginatedPreview();
     }
@@ -1880,6 +2103,7 @@
       if (!modeState.pageBreaks.includes(r0)) {
         if (appState.previewTab === 'original') pushOriginalUndoSnapshot(f);
         modeState.pageBreaks.push(r0);
+        renderBatchQueueSidebar();
         renderPageBreaksSidebar();
         renderPaginatedPreview();
       }
@@ -1902,7 +2126,25 @@
       recalculateRowHeightsForMode(f, 'auto');
       recalculateRowHeightsForMode(f, 'original');
       renderPaginatedPreview();
-      statusText.textContent = 'Updated row padding & font scale';
+      statusText.textContent = 'Updated row padding & font scale for current file';
+    });
+
+    btnApplyLayoutAll.addEventListener('click', () => {
+      if (!appState.files.length) return;
+      const pm = Math.max(0, Number(inputPadMain.value) || 0);
+      const pr = Math.max(0, Number(inputPadRemarks.value) || 0);
+      const fs = Math.max(55, Math.min(120, Number(inputFontScale.value) || 82));
+
+      appState.files.forEach(fileObj => {
+        fileObj.padMain = pm;
+        fileObj.padRemarks = pr;
+        fileObj.fontScalePct = fs;
+        recalculateRowHeightsForMode(fileObj, 'auto');
+        recalculateRowHeightsForMode(fileObj, 'original');
+      });
+
+      renderPaginatedPreview();
+      statusText.textContent = `Applied layout settings (Item +${pm}pt, Remarks +${pr}pt, Font ${fs}%) to all ${appState.files.length} files`;
     });
 
     chkShowRowNumbers.addEventListener('change', () => {
@@ -2198,7 +2440,7 @@
     }
 
     // =========================================================================
-    // DRAG-AND-DROP CELL REPOSITIONING (IN ORIGINAL EDIT/DRAG MODE)
+    // DRAG-AND-DROP CELL REPOSITIONING
     // =========================================================================
     let draggedCellCoord = null;
 
@@ -2270,14 +2512,15 @@
     });
 
     // =========================================================================
-    // FLOATING TEXT BOXES: ADD, DRAG POSITION, RESIZE, EDIT & DELETE
+    // FLOATING TEXT BOXES & MARQUEE MOUSE EVENTS
     // =========================================================================
     let activeBoxDrag = null;
+    let isPanning = false;
+    let panStart = { x: 0, y: 0, scrollLeft: 0, scrollTop: 0 };
 
     previewViewport.addEventListener('mousedown', (e) => {
       if (e.button !== 0 || appState.isInlineEditing) return;
 
-      // 1. Marquee Box Select (when Box Select tool active OR Shift key held in Original mode)
       if (
         appState.previewTab === 'original' &&
         (appState.originalTool === 'box-select' || e.shiftKey) &&
@@ -2301,7 +2544,6 @@
         return;
       }
 
-      // 2. Handle Text Box Resize
       const resizeHandle = e.target.closest('[data-tb-resize]');
       if (resizeHandle) {
         e.stopPropagation();
@@ -2324,7 +2566,6 @@
         return;
       }
 
-      // 3. Handle Text Box Move
       const boxEl = e.target.closest('.floating-textbox');
       if (boxEl && !e.target.closest('.floating-textbox-controls')) {
         e.stopPropagation();
@@ -2359,7 +2600,6 @@
         return;
       }
 
-      // 4. Canvas Panning when clicking empty dark background outside cells
       if (!e.target.closest('td')) {
         isPanning = true;
         panStart = {
@@ -2372,11 +2612,7 @@
       }
     });
 
-    let isPanning = false;
-    let panStart = { x: 0, y: 0, scrollLeft: 0, scrollTop: 0 };
-
     window.addEventListener('mousemove', (e) => {
-      // Marquee Drag Update
       if (marqueeDrag) {
         const left = Math.min(marqueeDrag.startX, e.clientX);
         const top = Math.min(marqueeDrag.startY, e.clientY);
@@ -2424,7 +2660,6 @@
         return;
       }
 
-      // Floating Text Box Drag/Resize
       if (activeBoxDrag) {
         const f = getActiveFile();
         const tb = f?.originalTextBoxes.find(item => item.id === activeBoxDrag.id);
@@ -2454,7 +2689,6 @@
         return;
       }
 
-      // Viewport Panning
       if (isPanning) {
         previewViewport.scrollLeft = panStart.scrollLeft - (e.clientX - panStart.x);
         previewViewport.scrollTop = panStart.scrollTop - (e.clientY - panStart.y);
@@ -2467,9 +2701,7 @@
         marqueeDrag = null;
         updateBulkSelectionUI();
       }
-      if (activeBoxDrag) {
-        activeBoxDrag = null;
-      }
+      if (activeBoxDrag) activeBoxDrag = null;
       if (isPanning) {
         isPanning = false;
         previewViewport.classList.remove('is-panning');
@@ -2660,7 +2892,6 @@
         const r = Number(td.dataset.cellR);
         const c = Number(td.dataset.cellC);
 
-        // Quick Eraser Tool: instant single-click delete
         if (appState.previewTab === 'original' && appState.originalTool === 'eraser') {
           pushOriginalUndoSnapshot(f);
           clearCellOrMergeInGrid(f, f.originalEditableGrid, r, c);
@@ -2670,7 +2901,6 @@
           return;
         }
 
-        // Ignore modal popup if user was finishing a box-select drag
         if (appState.previewTab === 'original' && appState.originalTool === 'box-select') {
           return;
         }
@@ -2783,7 +3013,7 @@
     });
 
     // =========================================================================
-    // EXPORT TO EXCEL (.xlsx) & PDF BASED ON CURRENTLY SELECTED TAB
+    // EXPORT TO EXCEL (.xlsx) & PDF (SINGLE + ONE-CLICK MULTI-FILE BATCH)
     // =========================================================================
     function buildExportableXlsxWorkbook(fileObj, mode = appState.previewTab) {
       const wb = XLSX.utils.book_new();
@@ -2831,9 +3061,10 @@
       return wb;
     }
 
-    async function generateAndDownloadPdfForActiveFile(f, mode = appState.previewTab) {
+    // Returns a jsPDF instance for the currently rendered preview sheets
+    async function renderCurrentPreviewToJsPdf(statusPrefix = '') {
       const sheets = Array.from(previewViewport.querySelectorAll('.a4-page-sheet'));
-      if (!sheets.length) return;
+      if (!sheets.length) return null;
 
       const wrapper = document.getElementById('previewScaleWrapper');
       const prevWrapperTransform = wrapper ? wrapper.style.transform : '';
@@ -2854,7 +3085,9 @@
 
       try {
         for (let i = 0; i < sheets.length; i++) {
-          statusText.textContent = `Rendering ${mode === 'original' ? 'Original' : 'Auto'} PDF page ${i + 1} of ${sheets.length}...`;
+          if (statusPrefix) {
+            statusText.textContent = `${statusPrefix} — Rendering PDF page ${i + 1}/${sheets.length}...`;
+          }
           const canvas = await html2canvas(sheets[i], {
             scale: 2.2,
             useCORS: true,
@@ -2896,82 +3129,168 @@
         if (wrapper) wrapper.style.transform = prevWrapperTransform;
       }
 
-      const suffix = mode === 'original' ? '(original edited)' : '(edited)';
-      const outPdfName = `${f.baseName} ${suffix}.pdf`;
-      pdf.save(outPdfName);
+      return pdf;
     }
 
-    exportBothBtn.addEventListener('click', async () => {
+    function setExportingLock(locked) {
+      appState.isExporting = locked;
+      const hasFiles = appState.files.length > 0;
+      exportSingleBtn.disabled = locked || !hasFiles;
+      exportBatchDirectBtn.disabled = locked || !hasFiles;
+      exportBatchZipBtn.disabled = locked || !hasFiles;
+      batchFileSelect.disabled = locked || !hasFiles;
+      batchProgressBanner.classList.toggle('hidden', !locked);
+    }
+
+    function updateBatchProgress(currentStep, totalSteps, labelText) {
+      const pct = totalSteps > 0 ? Math.round((currentStep / totalSteps) * 100) : 0;
+      batchProgressText.textContent = labelText;
+      batchProgressFill.style.width = `${pct}%`;
+      batchProgressPct.textContent = `${pct}%`;
+    }
+
+    // 1. Export Single Currently Active File (Excel + PDF)
+    exportSingleBtn.addEventListener('click', async () => {
       const f = getActiveFile();
       if (!f || appState.isExporting) return;
 
       const activeMode = appState.previewTab;
       const suffix = activeMode === 'original' ? '(original edited)' : '(edited)';
 
-      appState.isExporting = true;
-      exportBothBtn.disabled = true;
-      const origHtml = exportBothBtn.innerHTML;
-      exportBothBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Exporting Excel + PDF...</span>';
+      setExportingLock(true);
+      updateBatchProgress(1, 2, `Exporting "${f.fileName}"...`);
 
       try {
         const wb = buildExportableXlsxWorkbook(f, activeMode);
         const outXlsxName = `${f.baseName} ${suffix}.xlsx`;
         XLSX.writeFile(wb, outXlsxName);
-        statusText.textContent = `Downloaded "${outXlsxName}", generating PDF...`;
 
-        await new Promise(res => setTimeout(res, 300));
+        await new Promise(res => setTimeout(res, 250));
+        const pdf = await renderCurrentPreviewToJsPdf(`Exporting "${f.fileName}"`);
+        if (pdf) {
+          pdf.save(`${f.baseName} ${suffix}.pdf`);
+        }
 
-        await generateAndDownloadPdfForActiveFile(f, activeMode);
-        statusText.textContent = `Completed! Exported ${activeMode === 'original' ? 'Original' : 'Auto-Formatted'} Excel + PDF`;
+        updateBatchProgress(2, 2, 'Completed!');
+        statusText.textContent = `Exported "${outXlsxName}" + PDF`;
       } catch (err) {
         console.error(err);
         alert('Export failed: ' + err.message);
-        statusText.textContent = 'Export failed';
       } finally {
-        appState.isExporting = false;
-        exportBothBtn.disabled = false;
-        exportBothBtn.innerHTML = origHtml;
+        setTimeout(() => setExportingLock(false), 300);
       }
     });
 
-    exportBatchBtn.addEventListener('click', async () => {
+    // 2. One-Click Export ALL Files Directly as Individual Excel + PDF Files
+    exportBatchDirectBtn.addEventListener('click', async () => {
       if (!appState.files.length || appState.isExporting) return;
       const activeMode = appState.previewTab;
       const suffix = activeMode === 'original' ? '(original edited)' : '(edited)';
+      const total = appState.files.length;
+      const originalActiveIdx = appState.activeIndex;
 
-      appState.isExporting = true;
-      exportBatchBtn.disabled = true;
+      setExportingLock(true);
 
       try {
-        for (let idx = 0; idx < appState.files.length; idx++) {
+        for (let idx = 0; idx < total; idx++) {
           appState.activeIndex = idx;
-          batchFileSelect.value = String(idx);
+          refreshFileSelector();
           loadActiveFileToUI();
-          await new Promise(res => setTimeout(res, 150));
-
           const f = getActiveFile();
+
+          updateBatchProgress(idx * 2 + 1, total * 2, `[${idx + 1}/${total}] Generating Excel & PDF for "${f.fileName}"...`);
+          await new Promise(res => setTimeout(res, 180));
+
+          // Download Excel
           const wb = buildExportableXlsxWorkbook(f, activeMode);
           XLSX.writeFile(wb, `${f.baseName} ${suffix}.xlsx`);
-          await new Promise(res => setTimeout(res, 250));
-          await generateAndDownloadPdfForActiveFile(f, activeMode);
+
+          // Safe pause so browser does not throttle simultaneous downloads
+          await new Promise(res => setTimeout(res, 400));
+
+          // Download PDF
+          const pdf = await renderCurrentPreviewToJsPdf(`[${idx + 1}/${total}] ${f.fileName}`);
+          if (pdf) {
+            pdf.save(`${f.baseName} ${suffix}.pdf`);
+          }
+
+          updateBatchProgress(idx * 2 + 2, total * 2, `[${idx + 1}/${total}] Downloaded "${f.fileName}"`);
+          await new Promise(res => setTimeout(res, 450));
         }
-        statusText.textContent = `Batch exported (${activeMode}) Excel + PDF for all ${appState.files.length} files`;
+
+        statusText.textContent = `Batch Complete! Downloaded ${total} Excel + ${total} PDF files (${total * 2} files total)`;
+      } catch (err) {
+        console.error(err);
+        alert('Batch export interrupted: ' + err.message);
       } finally {
-        appState.isExporting = false;
-        exportBatchBtn.disabled = false;
+        appState.activeIndex = originalActiveIdx;
+        refreshFileSelector();
+        loadActiveFileToUI();
+        setTimeout(() => setExportingLock(false), 350);
       }
     });
 
-    downloadOriginalBtn.addEventListener('click', () => {
-      const f = getActiveFile();
-      if (!f) return;
-      const blob = new Blob([f.originalBuffer], { type: 'application/vnd.ms-excel' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${f.baseName} (raw backup).${f.ext}`;
-      a.click();
-      URL.revokeObjectURL(url);
+    // 3. One-Click Export ALL Files Packaged into a Single ZIP Archive
+    exportBatchZipBtn.addEventListener('click', async () => {
+      if (!appState.files.length || appState.isExporting) return;
+      if (typeof JSZip === 'undefined') {
+        alert('JSZip library failed to load. Please use "Export All" direct download instead.');
+        return;
+      }
+
+      const activeMode = appState.previewTab;
+      const suffix = activeMode === 'original' ? '(original edited)' : '(edited)';
+      const total = appState.files.length;
+      const originalActiveIdx = appState.activeIndex;
+      const zip = new JSZip();
+
+      setExportingLock(true);
+
+      try {
+        for (let idx = 0; idx < total; idx++) {
+          appState.activeIndex = idx;
+          refreshFileSelector();
+          loadActiveFileToUI();
+          const f = getActiveFile();
+
+          updateBatchProgress(idx + 1, total + 1, `[${idx + 1}/${total}] Packing "${f.fileName}" into ZIP...`);
+          await new Promise(res => setTimeout(res, 160));
+
+          // Add Excel binary to ZIP
+          const wb = buildExportableXlsxWorkbook(f, activeMode);
+          const xlsxArrayBuf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+          zip.file(`${f.baseName} ${suffix}.xlsx`, xlsxArrayBuf);
+
+          // Add PDF binary to ZIP
+          const pdf = await renderCurrentPreviewToJsPdf(`[${idx + 1}/${total}] ${f.fileName}`);
+          if (pdf) {
+            const pdfArrayBuf = pdf.output('arraybuffer');
+            zip.file(`${f.baseName} ${suffix}.pdf`, pdfArrayBuf);
+          }
+        }
+
+        updateBatchProgress(total + 1, total + 1, 'Compressing ZIP archive...');
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        const dateTag = new Date().toISOString().slice(0, 10);
+        const zipName = `BLPHK_PackingLists_${activeMode}_${total}files_${dateTag}.zip`;
+
+        const url = URL.createObjectURL(zipBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = zipName;
+        a.click();
+        URL.revokeObjectURL(url);
+
+        statusText.textContent = `Batch ZIP Ready! Packaged ${total} Excel + ${total} PDF files into "${zipName}"`;
+      } catch (err) {
+        console.error(err);
+        alert('ZIP generation failed: ' + err.message);
+      } finally {
+        appState.activeIndex = originalActiveIdx;
+        refreshFileSelector();
+        loadActiveFileToUI();
+        setTimeout(() => setExportingLock(false), 350);
+      }
     });
 
     function escapeHtml(value) {
